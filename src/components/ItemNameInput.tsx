@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useCatalogSuggestions } from '../hooks/useCatalogSuggestions';
 import { lowercaseFirstChar, toDisplayName } from '../services/normalize';
@@ -15,6 +15,8 @@ interface ItemNameInputProps {
 export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNameInputProps) {
   const [value, setValue] = useState('');
   const [quantity, setQuantity] = useState('');
+  const nameRef = useRef<TextInput>(null);
+  const quantityRef = useRef<TextInput>(null);
   const allSuggestions = useCatalogSuggestions(value, groupId);
   const suggestions = excludeIds?.length
     ? allSuggestions.filter((s) => !excludeIds.includes(s.id))
@@ -26,6 +28,10 @@ export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNam
     onSubmit(trimmed, quantity.trim() || null);
     setValue('');
     setQuantity('');
+    // The quantity is typed last, so that is where the cursor sits when an
+    // item goes in, whether by the keyboard's key, the button or a suggestion.
+    // The next thing typed is the next item's name, not its amount.
+    if (quantityRef.current?.isFocused()) nameRef.current?.focus();
   };
 
   return (
@@ -45,6 +51,7 @@ export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNam
       ) : null}
       <View style={styles.inputRow}>
         <TextInput
+          ref={nameRef}
           value={value}
           onChangeText={(text) => setValue(lowercaseFirstChar(text))}
           placeholder="Új tétel neve…"
@@ -55,6 +62,7 @@ export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNam
         />
         {/* Free text, not numeric: "2 kg" and "1 doboz" are as common as "2". */}
         <TextInput
+          ref={quantityRef}
           value={quantity}
           onChangeText={setQuantity}
           placeholder="mennyi"
@@ -62,6 +70,9 @@ export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNam
           autoCapitalize="none"
           onSubmitEditing={() => submit(value)}
           returnKeyType="done"
+          // Keep the keyboard up: submit() moves the cursor on to the name
+          // field, and letting this field blur first would close and reopen it.
+          submitBehavior="submit"
         />
         <Pressable style={styles.addButton} onPress={() => submit(value)}>
           <Text style={styles.addButtonLabel}>Hozzáad</Text>
