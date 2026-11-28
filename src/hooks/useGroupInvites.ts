@@ -11,10 +11,15 @@ import { useNetworkStatus } from './useNetworkStatus';
  * someone joins or confirms their address — neither of which is worth a live
  * listener. Re-reads on focus so returning to the screen shows the current
  * picture.
+ *
+ * `loading` covers only the first fetch: a later refresh keeps the previous
+ * list on screen until the new one arrives, so the rows do not flicker.
  */
 export function useGroupInvites(groupId: string) {
   const { isConnected } = useNetworkStatus();
   const [invites, setInvites] = useState<PendingInvite[]>([]);
+  // Set once the first fetch is back, failed or not, so the spinner stops.
+  const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!groupId || !isConnected) return;
@@ -23,6 +28,7 @@ export function useGroupInvites(groupId: string) {
     await getGroupInvites(groupId)
       .then(setInvites)
       .catch(() => undefined);
+    setLoaded(true);
   }, [groupId, isConnected]);
 
   useFocusEffect(
@@ -31,5 +37,7 @@ export function useGroupInvites(groupId: string) {
     }, [refresh])
   );
 
-  return { invites, refresh };
+  // Offline nothing is fetched, so there is nothing to wait for; the screen
+  // says it is offline instead.
+  return { invites, loading: isConnected && !loaded, refresh };
 }

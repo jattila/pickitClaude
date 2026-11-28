@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useGroupMembers } from '../../../../../src/hooks/useGroupMembers';
@@ -38,7 +38,11 @@ export default function GroupMembersScreen() {
   const [working, setWorking] = useState(false);
   const [enteringEmail, setEnteringEmail] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<PendingInvite | null>(null);
-  const { invites, refresh: refreshInvites } = useGroupInvites(groupId);
+  const {
+    invites,
+    loading: invitesLoading,
+    refresh: refreshInvites,
+  } = useGroupInvites(groupId);
 
   // Arriving straight from a share: the circle was created a moment ago and is
   // empty. The ref keeps it to the opening — without it, closing the prompt and
@@ -98,7 +102,12 @@ export default function GroupMembersScreen() {
     }
   };
 
-  const handleInvite = async (email: string) => {
+  /**
+   * Also the resend from a pending row: createInvite hands back the address's
+   * open invite with its week restarted, so the same link simply goes out
+   * again. Should it have expired in the meantime, a fresh one goes instead.
+   */
+  const handleInvite = async (email: string, { resend = false }: { resend?: boolean } = {}) => {
     setError(null);
     setNotice(null);
     setCreatingInvite(true);
@@ -106,7 +115,9 @@ export default function GroupMembersScreen() {
       const { code, reused } = await createInvite(groupId, email);
       // Said before the share sheet covers the screen, so it is there when the
       // sheet closes: the same code went out again, not a second invite.
-      if (reused) {
+      if (resend) {
+        setNotice(`${email} meghívója újra érvényes ${INVITE_VALID_DAYS} napig.`);
+      } else if (reused) {
         setNotice(
           `${email} már kapott meghívót. Ugyanazt a kódot küldöd újra, és ${INVITE_VALID_DAYS} napig újra érvényes.`
         );
@@ -127,7 +138,7 @@ export default function GroupMembersScreen() {
     <View style={styles.container}>
       <Stack.Screen options={{ title: 'Tagok' }} />
 
-      {!loading && members.length === 0 && invites.length === 0 ? (
+      {!loading && !invitesLoading && members.length === 0 && invites.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>Még nincsenek tagok.</Text>
         </View>
@@ -179,35 +190,69 @@ export default function GroupMembersScreen() {
           }}
           /* Outstanding invites sit under the real members, muted: they are
              people the group is waiting on, not people who can see anything
-             yet. Rendered as a footer so they share the list's scrolling. */
+             yet. Rendered as a footer so they share the list's scrolling.
+             They come from a callable that can take a few seconds on a cold
+             start, so a spinner holds their place until then. */
           ListFooterComponent={
-            invites.length === 0 ? null : (
+            invitesLoading ? (
+              <View style={styles.invitesLoading}>
+                <ActivityIndicator color="#4A90D9" accessibilityLabel="Meghívottak betöltése" />
+              </View>
+            ) : invites.length === 0 ? null : (
               <View>
-                {invites.map((invite) => (
-                  <Pressable
-                    key={invite.code}
-                    style={styles.memberRow}
-                    // Long-press to withdraw, matching how the rest of this app
-                    // hides destructive actions behind a deliberate gesture.
-                    // Open to whoever sent it as well as the owner: any member
-                    // can invite, so any member can mistype an address.
-                    onLongPress={
-                      isOwner || (!!currentUid && invite.createdBy === currentUid)
-                        ? () => setPendingRevoke(invite)
-                        : undefined
-                    }
-                    delayLongPress={350}
-                  >
-                    <View style={styles.memberTextColumn}>
-                      <Text style={styles.pendingEmail}>{invite.email}</Text>
-                    </View>
-                    <Text style={styles.pendingStatus}>
-                      {invite.status === 'awaiting-verification'
-                        ? 'visszaigazolásra vár'
-                        : 'meghívva'}
-                    </Text>
-                  </Pressable>
-                ))}
+                {invites.map((invite) => {
+                  const canRevoke = isOwner || (!!currentUid && invite.createdBy === currentUid);
+                  return (
+                    <Pressable
+                      key={invite.code}
+                      style={styles.memberRow}
+                      // Long-press to withdraw, matching how the rest of this app
+                      // hides destructive actions behind a deliberate gesture.
+                      // Open to whoever sent it as well as the owner: any member
+                      // can invite, so any member can mistype an address.
+                      onLongPress={canRevoke ? () => setPendingRevoke(invite) : undefined}
+                      delayLongPress={350}
+                    >
+                      <View style={styles.memberTextColumn}>
+                        <Text style={styles.pendingEmail}>{invite.email}</Text>
+                      </View>
+                      <Text style={styles.pendingStatus}>
+                        {invite.status === 'awaiting-verification'
+                          ? 'visszaigazolásra vár'
+                          : 'meghívva'}
+                      </Text>
+                      {/* Any member can resend, as any member can invite. */}
+                      <Pressable
+                        onPress={() => handleInvite(invite.email, { resend: true })}
+                        hitSlop={10}
+                        disabled={creatingInvite || !isConnected}
+                        style={styles.suspendButton}
+                        accessibilityLabel="Meghívó újraküldése"
+                      >
+                        <Ionicons
+                          name="paper-plane-outline"
+                          size={20}
+                          color={creatingInvite || !isConnected ? '#BBB' : '#4A90D9'}
+                        />
+                      </Pressable>
+                      {canRevoke ? (
+                        <Pressable
+                          onPress={() => setPendingRevoke(invite)}
+                          hitSlop={10}
+                          disabled={working || !isConnected}
+                          style={styles.suspendButton}
+                          accessibilityLabel="Meghívó visszavonása"
+                        >
+                          <Ionicons
+                            name="close-circle-outline"
+                            size={20}
+                            color={working || !isConnected ? '#BBB' : '#D9534F'}
+                          />
+                        </Pressable>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
               </View>
             )
           }
@@ -325,6 +370,10 @@ const styles = StyleSheet.create({
   },
   suspendButton: {
     marginLeft: 12,
+  },
+  invitesLoading: {
+    paddingVertical: 14,
+    alignItems: 'center',
   },
   selfTag: {
     color: '#888',
