@@ -139,6 +139,13 @@ export function EmailVerificationGate() {
         Kattints benne a linkre, aztán gyere vissza ide. Erre azért van szükség, hogy a listáid
         biztonságban legyenek, és csak valódi fiókok férjenek hozzá.
       </Text>
+      {/* The two ways a mail goes missing. Spam is where Firebase's mail
+          usually ends up; a mistyped name nothing can catch, so the way out
+          belongs here, with the address in plain view above. */}
+      <Text style={styles.body}>
+        Ha nem találod a levelet, nézd meg a spam mappában is. Ha elírtad a címet, jelentkezz ki
+        lent, és regisztrálj újra a helyes címmel.
+      </Text>
 
       {/* This screen replaces the whole app, so someone who had a guest list is
           suddenly looking at a wall of text where their shopping list used to

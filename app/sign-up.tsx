@@ -14,6 +14,8 @@ import { auth } from '../src/services/firebase';
 import { useNetworkStatus } from '../src/hooks/useNetworkStatus';
 import { useHasLocalData } from '../src/hooks/useHasLocalData';
 import { PasswordInput } from '../src/components/PasswordInput';
+import { EmailTypoHint } from '../src/components/EmailTypoHint';
+import { useEmailTypoCheck } from '../src/hooks/useEmailTypoCheck';
 
 export default function SignUpScreen() {
   const router = useRouter();
@@ -28,6 +30,7 @@ export default function SignUpScreen() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const typo = useEmailTypoCheck(email, setEmail);
 
   const submit = async () => {
     setError(null);
@@ -35,6 +38,9 @@ export default function SignUpScreen() {
       setError('Adj meg egy nevet, egy email címet és legalább 6 karakteres jelszót.');
       return;
     }
+    // A mistyped domain is accepted by Firebase, and the verification mail
+    // then never arrives. Cheaper to ask now than to find out days later.
+    if (typo.holdSubmit()) return;
     setSubmitting(true);
     try {
       const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -96,13 +102,19 @@ export default function SignUpScreen() {
         />
         <TextInput
           value={email}
-          onChangeText={setEmail}
+          onChangeText={typo.onChangeText}
+          onBlur={typo.onBlur}
           placeholder="Email cím"
           autoCapitalize="none"
           keyboardType="email-address"
           autoComplete="email"
           textContentType="emailAddress"
           style={styles.input}
+        />
+        <EmailTypoHint
+          suggestion={typo.hint}
+          onAccept={typo.accept}
+          heldText={typo.held ? 'Ha így jó, nyomd meg még egyszer a Regisztráció gombot.' : null}
         />
         <PasswordInput
           value={password}
