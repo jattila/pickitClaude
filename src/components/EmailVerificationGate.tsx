@@ -6,6 +6,7 @@ import { auth } from '../services/firebase';
 import { refreshEmailVerified, useAuthStore } from '../store/authStore';
 import { provisionVerifiedAccount } from '../services/provisioning';
 import { signOutFully } from '../services/session';
+import { withBusy } from '../utils/withBusy';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useHasLocalData } from '../hooks/useHasLocalData';
 import * as Linking from 'expo-linking';
@@ -53,8 +54,6 @@ export function EmailVerificationGate() {
   const user = useAuthStore((state) => state.user);
   const { isConnected } = useNetworkStatus();
   const hasGuestList = useHasLocalData();
-  const [checking, setChecking] = useState(false);
-  const [resending, setResending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,38 +91,37 @@ export function EmailVerificationGate() {
   const check = async () => {
     setError(null);
     setNotice(null);
-    setChecking(true);
     try {
-      const verified = await refreshEmailVerified();
-      if (!verified) {
-        setNotice('Még nem érkezett meg a megerősítés. Nézd meg a leveleződ, a spam mappát is.');
-        return;
-      }
-      // First verified moment: this is where the account's Firestore side gets
-      // created and any guest data moves up. Failing here would leave a
-      // verified user with no profile, so it is surfaced rather than swallowed.
-      const current = auth.currentUser;
-      if (current) await provisionVerifiedAccount(current);
+      await withBusy('Ellenőrzés…', async () => {
+        const verified = await refreshEmailVerified();
+        if (!verified) {
+          setNotice('Még nem érkezett meg a megerősítés. Nézd meg a leveleződ, a spam mappát is.');
+          return;
+        }
+        // First verified moment: this is where the account's Firestore side
+        // gets created and any guest data moves up. Failing here would leave a
+        // verified user with no profile, so it is surfaced rather than
+        // swallowed.
+        const current = auth.currentUser;
+        if (current) await provisionVerifiedAccount(current);
+      });
     } catch {
       setError('Nem sikerült ellenőrizni. Próbáld újra.');
-    } finally {
-      setChecking(false);
     }
   };
 
   const resend = async () => {
     setError(null);
     setNotice(null);
-    setResending(true);
     try {
-      const current = auth.currentUser;
-      if (current) await sendEmailVerification(current);
+      await withBusy('Küldés…', async () => {
+        const current = auth.currentUser;
+        if (current) await sendEmailVerification(current);
+      });
       setNotice('Elküldtük újra a megerősítő e-mailt.');
     } catch (e: any) {
       if (__DEV__) console.warn('[verify] resend failed:', e?.code, e?.message);
       setError(resendErrorMessage(e?.code));
-    } finally {
-      setResending(false);
     }
   };
 
@@ -165,22 +163,20 @@ export function EmailVerificationGate() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Pressable
-        style={[styles.button, (checking || !isConnected) && styles.buttonDisabled]}
+        style={[styles.button, !isConnected && styles.buttonDisabled]}
         onPress={check}
-        disabled={checking || !isConnected}
+        disabled={!isConnected}
       >
-        <Text style={styles.buttonLabel}>{checking ? 'Ellenőrzés…' : 'Megerősítettem'}</Text>
+        <Text style={styles.buttonLabel}>Megerősítettem</Text>
       </Pressable>
 
-      <Pressable onPress={resend} disabled={resending || !isConnected}>
-        <Text style={[styles.link, (resending || !isConnected) && styles.linkDisabled]}>
-          {resending ? 'Küldés…' : 'Küldd újra az e-mailt'}
-        </Text>
+      <Pressable onPress={resend} disabled={!isConnected}>
+        <Text style={[styles.link, !isConnected && styles.linkDisabled]}>Küldd újra az e-mailt</Text>
       </Pressable>
 
       <View style={styles.spacer} />
 
-      <Pressable onPress={() => signOutFully()} disabled={!isConnected}>
+      <Pressable onPress={() => withBusy('Kijelentkezés…', signOutFully)} disabled={!isConnected}>
         <Text style={[styles.secondaryLink, !isConnected && styles.linkDisabled]}>Kijelentkezés</Text>
       </Pressable>
     </View>

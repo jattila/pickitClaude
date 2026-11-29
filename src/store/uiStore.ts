@@ -63,6 +63,13 @@ interface UiState {
   rowMenu: { anchor: RowMenuAnchor; items: RowMenuItem[] } | null;
   openRowMenu: (anchor: RowMenuAnchor, items: RowMenuItem[]) => void;
   closeRowMenu: () => void;
+  /**
+   * The operation the app is waiting on the server for, drawn by BusyOverlay;
+   * null while idle. Set through withBusy, not directly. The id tells one
+   * operation from the next, so the overlay can restart its slow-network timer.
+   */
+  busy: { id: number; label: string } | null;
+  setBusy: (busy: { id: number; label: string } | null) => void;
 }
 
 /** Drives the global hamburger-menu overlay mounted once in the root layout. */
@@ -87,4 +94,6 @@ export const useUiStore = create<UiState>((set) => ({
   rowMenu: null,
   openRowMenu: (anchor, items) => set({ rowMenu: { anchor, items } }),
   closeRowMenu: () => set({ rowMenu: null }),
+  busy: null,
+  setBusy: (busy) => set({ busy }),
 }));

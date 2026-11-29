@@ -5,6 +5,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Stack } from "expo-router";
 import { HamburgerMenu } from "../src/components/HamburgerMenu";
 import { RowMenuHost } from "../src/components/RowMenuHost";
+import { BusyOverlay } from "../src/components/BusyOverlay";
 import { OfflineBanner } from "../src/components/OfflineBanner";
 import { NoticeDialog } from "../src/components/NoticeDialog";
 import { EmailVerificationGate } from "../src/components/EmailVerificationGate";
@@ -95,6 +96,7 @@ export default function RootLayout() {
           <AppNavigator />
           <HamburgerMenu />
           <RowMenuHost />
+          <BusyOverlay />
           <NoticeDialog />
         </SafeAreaProvider>
       </KeyboardProvider>

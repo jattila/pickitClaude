@@ -12,6 +12,7 @@ import { useActiveShoppingList } from '../../../src/hooks/useActiveShoppingList'
 import { useCatalogScope } from '../../../src/hooks/useCatalogScope';
 import { useShareFlow } from '../../../src/hooks/useShareFlow';
 import { unshareList } from '../../../src/services/sharing';
+import { withBusy } from '../../../src/utils/withBusy';
 import { useItemsPanel } from '../../../src/hooks/useItemsPanel';
 import { useAuthStore } from '../../../src/store/authStore';
 import { useHadAccountHere } from '../../../src/hooks/useHadAccountHere';
@@ -323,7 +324,7 @@ export default function ListsOverviewScreen() {
           const list = unsharingList;
           setUnsharingList(null);
           if (list) {
-            unshareList(list.id).catch((e: any) =>
+            withBusy('Megosztás megszüntetése…', () => unshareList(list.id)).catch((e: any) =>
               setActionError(e?.message ?? 'Nem sikerült megszüntetni a megosztást.')
             );
           }

@@ -20,6 +20,7 @@ import { useGroupInvites } from '../../../../../src/hooks/useGroupInvites';
 import { useSharedLists } from '../../../../../src/hooks/useSharedLists';
 import { buildInviteMessage } from '../../../../../src/utils/inviteMessage';
 import { INVITE_VALID_DAYS } from '../../../../../src/config/invites';
+import { withBusy } from '../../../../../src/utils/withBusy';
 import type { GroupMember } from '../../../../../src/data/types';
 
 export default function GroupMembersScreen() {
@@ -31,11 +32,9 @@ export default function GroupMembersScreen() {
   const currentUid = useAuthStore((state) => state.user?.uid);
   const [revealedUid, setRevealedUid] = useState<string | null>(null);
   const group = groups.find((g) => g.id === groupId);
-  const [creatingInvite, setCreatingInvite] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingSuspend, setPendingSuspend] = useState<GroupMember | null>(null);
-  const [working, setWorking] = useState(false);
   const [enteringEmail, setEnteringEmail] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<PendingInvite | null>(null);
   const {
@@ -56,14 +55,14 @@ export default function GroupMembersScreen() {
 
   const applyRevoke = async (invite: PendingInvite) => {
     setError(null);
-    setWorking(true);
     try {
-      await revokeInvite(invite.code);
-      await refreshInvites();
+      // Through the refresh as well, so the row goes when the spinner does.
+      await withBusy('Meghívó visszavonása…', async () => {
+        await revokeInvite(invite.code);
+        await refreshInvites();
+      });
     } catch (e: any) {
       setError(e?.message ?? 'Nem sikerült visszavonni a meghívót.');
-    } finally {
-      setWorking(false);
     }
   };
 
@@ -92,13 +91,12 @@ export default function GroupMembersScreen() {
 
   const applySuspension = async (member: GroupMember) => {
     setError(null);
-    setWorking(true);
     try {
-      await setMemberSuspended(groupId, member.uid, !member.suspended);
+      await withBusy(member.suspended ? 'Visszaengedélyezés…' : 'Felfüggesztés…', () =>
+        setMemberSuspended(groupId, member.uid, !member.suspended)
+      );
     } catch (e: any) {
       setError(e?.message ?? 'Nem sikerült módosítani a tag állapotát.');
-    } finally {
-      setWorking(false);
     }
   };
 
@@ -110,9 +108,19 @@ export default function GroupMembersScreen() {
   const handleInvite = async (email: string, { resend = false }: { resend?: boolean } = {}) => {
     setError(null);
     setNotice(null);
-    setCreatingInvite(true);
     try {
-      const { code, reused } = await createInvite(groupId, email);
+      // Refresh before sharing: the share sheet suspends this screen, and the
+      // invitee should already be in the list when it comes back. The share
+      // sheet itself comes after the spinner, which would otherwise sit on
+      // the screen for as long as the person takes to pick an app.
+      const { code, reused } = await withBusy(
+        resend ? 'Meghívó újraküldése…' : 'Meghívó készítése…',
+        async () => {
+          const created = await createInvite(groupId, email);
+          await refreshInvites();
+          return created;
+        }
+      );
       // Said before the share sheet covers the screen, so it is there when the
       // sheet closes: the same code went out again, not a second invite.
       if (resend) {
@@ -122,15 +130,10 @@ export default function GroupMembersScreen() {
           `${email} már kapott meghívót. Ugyanazt a kódot küldöd újra, és ${INVITE_VALID_DAYS} napig újra érvényes.`
         );
       }
-      // Refresh before sharing: the share sheet suspends this screen, and the
-      // invitee should already be in the list when it comes back.
-      await refreshInvites();
       const groupName = group?.name ?? 'a csoportomhoz';
       await Share.share({ message: buildInviteMessage(groupName, code) });
     } catch (e: any) {
       setError(e?.message ?? 'Nem sikerült meghívót létrehozni.');
-    } finally {
-      setCreatingInvite(false);
     }
   };
 
@@ -180,7 +183,7 @@ export default function GroupMembersScreen() {
                               icon: 'person-add-outline',
                               label: 'Visszaengedélyezés',
                               onPress: () => setPendingSuspend(item),
-                              disabled: working || !isConnected,
+                              disabled: !isConnected,
                             }
                           : {
                               key: 'suspend',
@@ -188,7 +191,7 @@ export default function GroupMembersScreen() {
                               label: 'Felfüggesztés',
                               onPress: () => setPendingSuspend(item),
                               destructive: true,
-                              disabled: working || !isConnected,
+                              disabled: !isConnected,
                             },
                       ]}
                     />
@@ -234,7 +237,7 @@ export default function GroupMembersScreen() {
                               icon: 'paper-plane-outline',
                               label: 'Újraküldés',
                               onPress: () => handleInvite(invite.email, { resend: true }),
-                              disabled: creatingInvite || !isConnected,
+                              disabled: !isConnected,
                             },
                             // Whoever sent it may withdraw it as well as the
                             // owner: any member can invite, so any member can
@@ -247,7 +250,7 @@ export default function GroupMembersScreen() {
                                     label: 'Visszavonás',
                                     onPress: () => setPendingRevoke(invite),
                                     destructive: true,
-                                    disabled: working || !isConnected,
+                                    disabled: !isConnected,
                                   },
                                 ]
                               : []),
@@ -272,11 +275,9 @@ export default function GroupMembersScreen() {
       <Pressable
         style={styles.inviteButton}
         onPress={() => setEnteringEmail(true)}
-        disabled={creatingInvite || !isConnected}
+        disabled={!isConnected}
       >
-        <Text style={styles.inviteButtonLabel}>
-          {creatingInvite ? 'Meghívó készítése…' : '+ Tag meghívása'}
-        </Text>
+        <Text style={styles.inviteButtonLabel}>+ Tag meghívása</Text>
       </Pressable>
 
       <ConfirmDialog

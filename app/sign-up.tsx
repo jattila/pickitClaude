@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { keyboardAvoidingBehavior, keyboardVerticalOffset } from '../src/utils/keyboardAvoiding';
+import { withBusy } from '../src/utils/withBusy';
 import { useAndroidKeyboardPadding } from '../src/hooks/useKeyboardInset';
 import { useRouter } from 'expo-router';
 import {
@@ -28,7 +29,6 @@ export default function SignUpScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const typo = useEmailTypoCheck(email, setEmail);
 
@@ -41,11 +41,12 @@ export default function SignUpScreen() {
     // A mistyped domain is accepted by Firebase, and the verification mail
     // then never arrives. Cheaper to ask now than to find out days later.
     if (typo.holdSubmit()) return;
-    setSubmitting(true);
     try {
-      const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      await updateProfile(credential.user, { displayName: name.trim() });
-      await sendEmailVerification(credential.user);
+      await withBusy('Regisztráció…', async () => {
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(credential.user, { displayName: name.trim() });
+        await sendEmailVerification(credential.user);
+      });
       // Nothing is written to Firestore here on purpose — the profile and the
       // guest-data migration both need a verified email now, so they run from
       // provisionVerifiedAccount once the link is clicked. The gate screen
@@ -59,8 +60,6 @@ export default function SignUpScreen() {
       } else {
         setError('Nem sikerült a regisztráció.');
       }
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -129,8 +128,8 @@ export default function SignUpScreen() {
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <Pressable style={styles.button} onPress={submit} disabled={submitting || !isConnected}>
-          <Text style={styles.buttonLabel}>{submitting ? 'Regisztráció…' : 'Regisztráció'}</Text>
+        <Pressable style={styles.button} onPress={submit} disabled={!isConnected}>
+          <Text style={styles.buttonLabel}>Regisztráció</Text>
         </Pressable>
 
         <Pressable onPress={() => router.replace('/sign-in')}>

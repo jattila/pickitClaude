@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { keyboardAvoidingBehavior, keyboardVerticalOffset } from '../src/utils/keyboardAvoiding';
+import { withBusy } from '../src/utils/withBusy';
 import { useAndroidKeyboardPadding } from '../src/hooks/useKeyboardInset';
 import { sendPasswordResetEmail } from '@react-native-firebase/auth';
 import { auth } from '../src/services/firebase';
@@ -27,7 +28,7 @@ export default function ForgotPasswordScreen() {
     // domain would otherwise end in a mail that never comes.
     if (typo.holdSubmit()) return;
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      await withBusy('Küldés…', () => sendPasswordResetEmail(auth, email.trim()));
       setSent(true);
     } catch (e: any) {
       setError('Nem sikerült elküldeni az emailt. Ellenőrizd a címet.');

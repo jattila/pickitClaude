@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { signOutFully } from '../../src/services/session';
+import { withBusy } from '../../src/utils/withBusy';
 import { useAuthStore } from '../../src/store/authStore';
 import { PromptDialog } from '../../src/components/PromptDialog';
 import { ConfirmDialog } from '../../src/components/ConfirmDialog';
@@ -74,11 +75,16 @@ export default function SettingsScreen() {
   // before the home screen tries to read a list this account can no longer see.
   const applyLeave = async (choice: ShoppingListChoice) => {
     if (!choice.groupId || !user) return;
+    const groupId = choice.groupId;
+    const uid = user.uid;
     const wasActive = choice.listId === defaultListId;
-    if (ownerOf(choice)) await deleteGroup(choice.groupId);
-    else await leaveGroup(choice.groupId);
-    const fallback = choices.find((c) => c.listId !== choice.listId);
-    if (wasActive && fallback) await setActiveShoppingList(user.uid, fallback.listId);
+    const owner = ownerOf(choice);
+    await withBusy(owner ? 'Lista törlése…' : 'Kilépés a listából…', async () => {
+      if (owner) await deleteGroup(groupId);
+      else await leaveGroup(groupId);
+      const fallback = choices.find((c) => c.listId !== choice.listId);
+      if (wasActive && fallback) await setActiveShoppingList(uid, fallback.listId);
+    });
   };
 
   return (
@@ -285,7 +291,7 @@ export default function SettingsScreen() {
         onCancel={() => setConfirmingSignOut(false)}
         onConfirm={() => {
           setConfirmingSignOut(false);
-          signOutFully();
+          withBusy('Kijelentkezés…', signOutFully);
         }}
       />
 

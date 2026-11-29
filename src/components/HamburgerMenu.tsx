@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { signOutFully } from '../services/session';
+import { withBusy } from '../utils/withBusy';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PromptDialog } from './PromptDialog';
 import { useAuthStore } from '../store/authStore';
@@ -178,7 +179,7 @@ export function HamburgerMenu() {
         onConfirm={() => {
           setConfirmingSignOut(false);
           closeMenu();
-          signOutFully();
+          withBusy('Kijelentkezés…', signOutFully);
         }}
       />
 

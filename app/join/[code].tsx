@@ -9,6 +9,7 @@ import { setActiveShoppingList } from '../../src/services/userProfile';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { useUiStore } from '../../src/store/uiStore';
 import { rememberPendingInvite } from '../../src/data/local/pendingInvite';
+import { withBusy } from '../../src/utils/withBusy';
 
 export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
@@ -18,7 +19,6 @@ export default function JoinScreen() {
 
   const [groupName, setGroupName] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
@@ -43,35 +43,34 @@ export default function JoinScreen() {
 
   const handleJoin = async () => {
     setError(null);
-    setJoining(true);
     try {
-      const result = await redeemInvite(code);
+      await withBusy('Csatlakozás…', async () => {
+        const result = await redeemInvite(code);
 
-      // A circle that shares a whole shopping list becomes the one you are
-      // shopping on — that is the point of joining. Occasional lists (a party,
-      // say) have no mainListId and simply appear as a row instead, so nothing
-      // is repointed and nothing needs announcing.
-      const groupSnap = await getDoc(doc(firestore, 'groups', result.groupId)).catch(() => null);
-      const mainListId = groupSnap?.exists()
-        ? ((groupSnap.data() as DocumentData).mainListId ?? null)
-        : null;
+        // A circle that shares a whole shopping list becomes the one you are
+        // shopping on — that is the point of joining. Occasional lists (a party,
+        // say) have no mainListId and simply appear as a row instead, so nothing
+        // is repointed and nothing needs announcing.
+        const groupSnap = await getDoc(doc(firestore, 'groups', result.groupId)).catch(() => null);
+        const mainListId = groupSnap?.exists()
+          ? ((groupSnap.data() as DocumentData).mainListId ?? null)
+          : null;
 
-      if (mainListId && user) {
-        await setActiveShoppingList(user.uid, mainListId).catch(() => undefined);
-        const listSnap = await getDoc(doc(firestore, 'lists', mainListId)).catch(() => null);
-        const listName = listSnap?.exists()
-          ? ((listSnap.data() as DocumentData).name ?? result.groupName)
-          : result.groupName;
-        useUiStore.getState().setJoinedListNotice(listName);
-      }
+        if (mainListId && user) {
+          await setActiveShoppingList(user.uid, mainListId).catch(() => undefined);
+          const listSnap = await getDoc(doc(firestore, 'lists', mainListId)).catch(() => null);
+          const listName = listSnap?.exists()
+            ? ((listSnap.data() as DocumentData).name ?? result.groupName)
+            : result.groupName;
+          useUiStore.getState().setJoinedListNotice(listName);
+        }
 
-      // Home rather than the circle's screen: what changed is the list you are
-      // shopping on, and that is what the home screen shows.
-      router.replace('/');
+        // Home rather than the circle's screen: what changed is the list you are
+        // shopping on, and that is what the home screen shows.
+        router.replace('/');
+      });
     } catch (e: any) {
       setError(e?.message ?? 'Nem sikerült csatlakozni.');
-    } finally {
-      setJoining(false);
     }
   };
 
@@ -113,8 +112,8 @@ export default function JoinScreen() {
             <Text style={styles.error}>Nincs internetkapcsolat — a csatlakozáshoz kapcsolat kell.</Text>
           ) : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Pressable style={styles.button} onPress={handleJoin} disabled={joining || !isConnected}>
-            <Text style={styles.buttonLabel}>{joining ? 'Csatlakozás…' : 'Csatlakozás'}</Text>
+          <Pressable style={styles.button} onPress={handleJoin} disabled={!isConnected}>
+            <Text style={styles.buttonLabel}>Csatlakozás</Text>
           </Pressable>
         </>
       ) : !isConnected ? (

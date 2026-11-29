@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { keyboardAvoidingBehavior, keyboardVerticalOffset } from '../src/utils/keyboardAvoiding';
+import { withBusy } from '../src/utils/withBusy';
 import { useAndroidKeyboardPadding } from '../src/hooks/useKeyboardInset';
 import { useRouter } from 'expo-router';
 import { signInWithEmailAndPassword } from '@react-native-firebase/auth';
@@ -21,19 +22,20 @@ export default function SignInScreen() {
   const { isConnected } = useNetworkStatus();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     setError(null);
-    setSubmitting(true);
     try {
-      // Asked before signing in, while the local database is still the one the
-      // app is reading. Signing in only ever migrates for a brand-new account,
-      // so anything here is about to drop out of sight — and vanishing without
-      // a word is exactly what looks like data loss.
-      const keptLocalList = await hasLocalData().catch(() => false);
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      const keptLocalList = await withBusy('Belépés…', async () => {
+        // Asked before signing in, while the local database is still the one
+        // the app is reading. Signing in only ever migrates for a brand-new
+        // account, so anything here is about to drop out of sight — and
+        // vanishing without a word is exactly what looks like data loss.
+        const kept = await hasLocalData().catch(() => false);
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+        return kept;
+      });
       if (keptLocalList) useUiStore.getState().setLocalListKeptNotice(true);
       router.replace('/');
     } catch (e: any) {
@@ -59,8 +61,6 @@ export default function SignInScreen() {
       } else {
         setError('Nem sikerült bejelentkezni. Próbáld újra.');
       }
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -96,8 +96,8 @@ export default function SignInScreen() {
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <Pressable style={styles.button} onPress={submit} disabled={submitting || !isConnected}>
-          <Text style={styles.buttonLabel}>{submitting ? 'Belépés…' : 'Bejelentkezés'}</Text>
+        <Pressable style={styles.button} onPress={submit} disabled={!isConnected}>
+          <Text style={styles.buttonLabel}>Bejelentkezés</Text>
         </Pressable>
 
         <Pressable onPress={() => router.push('/forgot-password')}>

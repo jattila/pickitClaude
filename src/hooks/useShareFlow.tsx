@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { shareList } from '../services/sharing';
+import { withBusy } from '../utils/withBusy';
 import { useNetworkStatus } from './useNetworkStatus';
 import { useAuthStore } from '../store/authStore';
 import { PromptDialog } from '../components/PromptDialog';
@@ -108,8 +109,10 @@ export function useShareFlow(groups: Group[]) {
   };
 
   const shareNow = async (target: ShareTarget, existingGroupId?: string) => {
-    const listId = await resolveListId(target);
-    const { groupId } = await shareList(listId, { asMain: target.asMain, existingGroupId });
+    const { groupId } = await withBusy('Megosztás…', async () => {
+      const listId = await resolveListId(target);
+      return shareList(listId, { asMain: target.asMain, existingGroupId });
+    });
     // An existing circle already has its people; only a fresh one needs someone
     // invited into it right away.
     if (existingGroupId) openMembers(groupId);
