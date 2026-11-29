@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SwipeableActionRow } from './SwipeableActionRow';
+import { RowMenuButton, type RowMenuItem } from './RowMenuButton';
 import type { ShoppingItem } from '../data/types';
 
 interface ItemRowProps {
@@ -27,63 +27,58 @@ export function ItemRow({
   onToggleFavorite,
   onDeleteRequest,
 }: ItemRowProps) {
-  const favoriteAction = {
-    key: 'favorite',
-    icon: item.favorite ? '⭐' : '☆',
-    label: item.favorite ? 'Nem kedvenc' : 'Kedvenc',
-    onPress: onToggleFavorite,
+  const deleteAction: RowMenuItem = {
+    key: 'delete',
+    icon: 'trash-outline',
+    label: 'Törlés',
+    onPress: onDeleteRequest,
+    destructive: true,
   };
 
-  // No "restore" action here: tapping a checked row already asks for it, so
-  // the menu entry would be a second way to the same dialog.
-  const actions = item.checked
-    ? [
-        favoriteAction,
-        { key: 'delete', icon: '🗑️', label: 'Törlés', onPress: onDeleteRequest, destructive: true },
-      ]
+  // No "restore" entry: tapping a checked row already asks for it. No
+  // favourite either, as the star beside the ⋮ does that in one tap.
+  const menuItems: RowMenuItem[] = item.checked
+    ? [deleteAction]
     : [
-        { key: 'rename', icon: '✏️', label: 'Átnevezés', onPress: onRenameRequest },
-        { key: 'quantity', icon: '🔢', label: 'Mennyiség', onPress: onQuantityRequest },
-        favoriteAction,
-        { key: 'delete', icon: '🗑️', label: 'Törlés', onPress: onDeleteRequest, destructive: true },
+        { key: 'rename', icon: 'create-outline', label: 'Átnevezés', onPress: onRenameRequest },
+        {
+          key: 'quantity',
+          icon: 'calculator-outline',
+          label: 'Mennyiség',
+          onPress: onQuantityRequest,
+        },
+        deleteAction,
       ];
 
   return (
-    <SwipeableActionRow
-      actions={actions}
-      onPress={item.checked ? onRequestRestore : onCheck}
-      trailingOverlay={
-        <Pressable
-          onPress={onToggleFavorite}
-          hitSlop={10}
-          style={styles.favoriteButton}
-          accessibilityRole="button"
-          accessibilityLabel={item.favorite ? 'Kedvenc törlése' : 'Kedvencnek jelölés'}
-        >
-          <Text style={[styles.favoriteIcon, item.favorite && styles.favoriteIconOn]}>
-            {item.favorite ? '★' : '☆'}
-          </Text>
-        </Pressable>
-      }
-    >
-      <View style={styles.row}>
-        <View style={[styles.checkbox, item.checked && styles.checkboxChecked]}>
-          {item.checked ? <Text style={styles.checkmark}>✓</Text> : null}
-        </View>
-        <View style={styles.textColumn}>
-          <Text style={[styles.name, item.checked && styles.nameChecked]}>
-            {item.name}
-            {item.quantity ? <Text style={styles.quantity}> · {item.quantity}</Text> : null}
-          </Text>
-          {item.checked ? (
-            <Text style={styles.checkedMeta}>
-              {item.checkedByName ? `${item.checkedByName} · ` : ''}
-              {formatCheckedAt(item.checkedAt)}
-            </Text>
-          ) : null}
-        </View>
+    <Pressable style={styles.row} onPress={item.checked ? onRequestRestore : onCheck}>
+      <View style={[styles.checkbox, item.checked && styles.checkboxChecked]}>
+        {item.checked ? <Text style={styles.checkmark}>✓</Text> : null}
       </View>
-    </SwipeableActionRow>
+      <View style={styles.textColumn}>
+        <Text style={[styles.name, item.checked && styles.nameChecked]}>
+          {item.name}
+          {item.quantity ? <Text style={styles.quantity}> · {item.quantity}</Text> : null}
+        </Text>
+        {item.checked ? (
+          <Text style={styles.checkedMeta}>
+            {item.checkedByName ? `${item.checkedByName} · ` : ''}
+            {formatCheckedAt(item.checkedAt)}
+          </Text>
+        ) : null}
+      </View>
+      <Pressable
+        onPress={onToggleFavorite}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel={item.favorite ? 'Kedvenc törlése' : 'Kedvencnek jelölés'}
+      >
+        <Text style={[styles.favoriteIcon, item.favorite && styles.favoriteIconOn]}>
+          {item.favorite ? '★' : '☆'}
+        </Text>
+      </Pressable>
+      <RowMenuButton items={menuItems} />
+    </Pressable>
   );
 }
 
@@ -93,7 +88,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     paddingLeft: 20,
-    paddingRight: 52,
+    paddingRight: 12,
     backgroundColor: 'white',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#E0E0E0',
@@ -126,10 +121,6 @@ const styles = StyleSheet.create({
   nameChecked: {
     textDecorationLine: 'line-through',
     color: '#999',
-  },
-  favoriteButton: {
-    paddingHorizontal: 16,
-    justifyContent: 'center',
   },
   favoriteIcon: {
     fontSize: 22,

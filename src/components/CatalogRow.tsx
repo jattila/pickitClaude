@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { SwipeableActionRow } from './SwipeableActionRow';
+import { RowMenuButton } from './RowMenuButton';
 import type { CatalogEntry } from '../data/types';
 
 interface CatalogRowProps {
@@ -10,17 +10,22 @@ interface CatalogRowProps {
 
 export function CatalogRow({ entry, onRenameRequest, onDeleteRequest }: CatalogRowProps) {
   return (
-    <SwipeableActionRow
-      actions={[
-        { key: 'rename', icon: '✏️', label: 'Átnevezés', onPress: onRenameRequest },
-        { key: 'delete', icon: '🗑️', label: 'Törlés', onPress: onDeleteRequest, destructive: true },
-      ]}
-    >
-      <View style={styles.row}>
-        <Text style={styles.name}>{entry.name}</Text>
-        {entry.usageCount > 1 ? <Text style={styles.usage}>{entry.usageCount}×</Text> : null}
-      </View>
-    </SwipeableActionRow>
+    <View style={styles.row}>
+      <Text style={styles.name}>{entry.name}</Text>
+      {entry.usageCount > 1 ? <Text style={styles.usage}>{entry.usageCount}×</Text> : null}
+      <RowMenuButton
+        items={[
+          { key: 'rename', icon: 'create-outline', label: 'Átnevezés', onPress: onRenameRequest },
+          {
+            key: 'delete',
+            icon: 'trash-outline',
+            label: 'Törlés',
+            onPress: onDeleteRequest,
+            destructive: true,
+          },
+        ]}
+      />
+    </View>
   );
 }
 
@@ -28,14 +33,16 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
     paddingVertical: 14,
-    paddingHorizontal: 20,
+    paddingLeft: 20,
+    paddingRight: 12,
     backgroundColor: 'white',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#E0E0E0',
   },
   name: {
+    flex: 1,
     fontSize: 16,
   },
   usage: {

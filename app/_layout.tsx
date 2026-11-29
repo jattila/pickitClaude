@@ -4,6 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Stack } from "expo-router";
 import { HamburgerMenu } from "../src/components/HamburgerMenu";
+import { RowMenuHost } from "../src/components/RowMenuHost";
 import { OfflineBanner } from "../src/components/OfflineBanner";
 import { NoticeDialog } from "../src/components/NoticeDialog";
 import { EmailVerificationGate } from "../src/components/EmailVerificationGate";
@@ -93,6 +94,7 @@ export default function RootLayout() {
         <SafeAreaProvider>
           <AppNavigator />
           <HamburgerMenu />
+          <RowMenuHost />
           <NoticeDialog />
         </SafeAreaProvider>
       </KeyboardProvider>

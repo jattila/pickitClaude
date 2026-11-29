@@ -176,10 +176,20 @@ megszüntettek — ma megbízhatatlan út lenne.
 | Hosszú nyomásra alulról felcsúszó menü | A felhasználó **ugyanazt** a panelt kérte, mint amit a csúsztatás ad |
 | Beépített csúsztatás-komponens | **Kitolta a sort** a képernyőről; a kérés az volt, hogy a sor maradjon helyben |
 | Egymásba ágyazott érintés-kezelők | A belső **elnyelte** a hosszú nyomást, a menü egyáltalán nem jött elő |
+| Csúsztatásra és hosszú nyomásra jobbról beúszó gombsor | Működött, de **nem látszott**, hogy ott van. 2026-11-29-én a felhasználó helyette látható ⋮ menüt kért, hosszú nyomás és csúsztatás nélkül |
 
-**Amit helyette csinálunk:** a sor helyben marad, a gombok jobbról **fölé úsznak**,
-és a csúsztatás meg a hosszú nyomás ugyanazt a panelt nyitja. A csillag (kedvenc) a
-gesztus-kezelőn **kívülre** került, különben ugyanabba az elnyelési hibába futna.
+**Amit helyette csinálunk:** minden sor végén egy **⋮ gomb**, ami lenyíló menüt nyit
+(`RowMenuButton`). A menüt a gyökérben egyszer felcsatolt `RowMenuHost` rajzolja.
+
+A menü **nem `Modal`**, mert szinte minden menüpont egy párbeszédablakot nyit:
+
+- iOS-en egy záródó Modal alatt nem jelenik meg a következő Modal, így a megerősítő
+  ablak csendben elmaradna;
+- Androidon a Modal külön ablak, ami miatt az átnevezésnél nem jött fel a billentyűzet
+  (lásd `PromptDialog`).
+
+A tételeknél a csillag (kedvenc) külön gomb marad a ⋮ mellett. A tagok e-mail címe
+**sima koppintásra** jelenik meg.
 
 ---
 

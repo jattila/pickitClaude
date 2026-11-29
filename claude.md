@@ -12,7 +12,7 @@ A regisztrált felhasználók létrehozhassanak csoportokat, a csoportokba meg l
 
 az így létrehozott listákhoz csak a tagok férhessenek hozzá és csak ők szerkeszthessék. (tételek hozzáadása, törlése, átnevezése, bejelőlése)
 
-a törléshez, szerkesztéshez használjon ikonokat, de működjön az is ha egy tételre hosszan tappol. ez működjön a listák átnevezésénél, törlésénél is.
+a törléshez, szerkesztéshez a sor végén egy hárompontos (⋮) menü legyen, hosszú nyomás és csúsztatás nélkül. ez így működjön a listák átnevezésénél, törlésénél is.
 
 a listába felvett elemeket egy katalógusba vegye fel, hogy ebből a listából az egyes tételekre ajánlásokat tudjon adni a termékekre úgy, hogy a gépelés során feldobja a termékek nevét, hogy ne kelljen állandóan begépelni a teljes termék nevet. 
 

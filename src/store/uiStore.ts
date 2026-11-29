@@ -1,4 +1,23 @@
 import { create } from 'zustand';
+import type { Ionicons } from '@expo/vector-icons';
+
+/** One entry in a row's ⋮ menu. */
+export interface RowMenuItem {
+  key: string;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+}
+
+/** Where the ⋮ button sits on screen, in window coordinates. */
+export interface RowMenuAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 interface UiState {
   menuOpen: boolean;
@@ -40,6 +59,10 @@ interface UiState {
    */
   catalogGroupId: string | null;
   setCatalogGroupId: (groupId: string | null) => void;
+  /** The open ⋮ menu of a row, drawn by RowMenuHost; null while closed. */
+  rowMenu: { anchor: RowMenuAnchor; items: RowMenuItem[] } | null;
+  openRowMenu: (anchor: RowMenuAnchor, items: RowMenuItem[]) => void;
+  closeRowMenu: () => void;
 }
 
 /** Drives the global hamburger-menu overlay mounted once in the root layout. */
@@ -61,4 +84,7 @@ export const useUiStore = create<UiState>((set) => ({
   setJoinedListNotice: (name) => set({ joinedListNotice: name }),
   catalogGroupId: null,
   setCatalogGroupId: (groupId) => set({ catalogGroupId: groupId }),
+  rowMenu: null,
+  openRowMenu: (anchor, items) => set({ rowMenu: { anchor, items } }),
+  closeRowMenu: () => set({ rowMenu: null }),
 }));

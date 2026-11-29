@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { useGroupMembers } from '../../../../../src/hooks/useGroupMembers';
 import { useGroups } from '../../../../../src/hooks/useGroups';
 import { useCatalogScope } from '../../../../../src/hooks/useCatalogScope';
@@ -16,6 +15,7 @@ import { useNetworkStatus } from '../../../../../src/hooks/useNetworkStatus';
 import { useAuthStore } from '../../../../../src/store/authStore';
 import { ConfirmDialog } from '../../../../../src/components/ConfirmDialog';
 import { PromptDialog } from '../../../../../src/components/PromptDialog';
+import { RowMenuButton } from '../../../../../src/components/RowMenuButton';
 import { useGroupInvites } from '../../../../../src/hooks/useGroupInvites';
 import { useSharedLists } from '../../../../../src/hooks/useSharedLists';
 import { buildInviteMessage } from '../../../../../src/utils/inviteMessage';
@@ -151,8 +151,7 @@ export default function GroupMembersScreen() {
             return (
               <Pressable
                 style={styles.memberRow}
-                onLongPress={() => setRevealedUid(revealed ? null : item.uid)}
-                delayLongPress={350}
+                onPress={() => setRevealedUid(revealed ? null : item.uid)}
               >
                 <View style={styles.memberTextColumn}>
                   <Text style={[styles.memberName, item.suspended && styles.memberNameSuspended]}>
@@ -172,19 +171,33 @@ export default function GroupMembersScreen() {
 
                 {/* The owner can't suspend themselves — that would lock the group's only admin out. */}
                 {isOwner && item.uid !== currentUid ? (
-                  <Pressable
-                    onPress={() => setPendingSuspend(item)}
-                    hitSlop={10}
-                    disabled={working || !isConnected}
-                    style={styles.suspendButton}
-                  >
-                    <Ionicons
-                      name={item.suspended ? 'person-add-outline' : 'person-remove-outline'}
-                      size={20}
-                      color={item.suspended ? '#4A90D9' : '#D9534F'}
+                  <View style={styles.rowMenu}>
+                    <RowMenuButton
+                      items={[
+                        item.suspended
+                          ? {
+                              key: 'reinstate',
+                              icon: 'person-add-outline',
+                              label: 'Visszaengedélyezés',
+                              onPress: () => setPendingSuspend(item),
+                              disabled: working || !isConnected,
+                            }
+                          : {
+                              key: 'suspend',
+                              icon: 'person-remove-outline',
+                              label: 'Felfüggesztés',
+                              onPress: () => setPendingSuspend(item),
+                              destructive: true,
+                              disabled: working || !isConnected,
+                            },
+                      ]}
                     />
-                  </Pressable>
-                ) : null}
+                  </View>
+                ) : (
+                  // Holds the ⋮'s place, so the roles line up with the rows
+                  // that have one, the invites below included.
+                  <View style={[styles.rowMenu, styles.rowMenuSpacer]} />
+                )}
               </Pressable>
             );
           }}
@@ -203,16 +216,7 @@ export default function GroupMembersScreen() {
                 {invites.map((invite) => {
                   const canRevoke = isOwner || (!!currentUid && invite.createdBy === currentUid);
                   return (
-                    <Pressable
-                      key={invite.code}
-                      style={styles.memberRow}
-                      // Long-press to withdraw, matching how the rest of this app
-                      // hides destructive actions behind a deliberate gesture.
-                      // Open to whoever sent it as well as the owner: any member
-                      // can invite, so any member can mistype an address.
-                      onLongPress={canRevoke ? () => setPendingRevoke(invite) : undefined}
-                      delayLongPress={350}
-                    >
+                    <View key={invite.code} style={styles.memberRow}>
                       <View style={styles.memberTextColumn}>
                         <Text style={styles.pendingEmail}>{invite.email}</Text>
                       </View>
@@ -221,36 +225,36 @@ export default function GroupMembersScreen() {
                           ? 'visszaigazolásra vár'
                           : 'meghívva'}
                       </Text>
-                      {/* Any member can resend, as any member can invite. */}
-                      <Pressable
-                        onPress={() => handleInvite(invite.email, { resend: true })}
-                        hitSlop={10}
-                        disabled={creatingInvite || !isConnected}
-                        style={styles.suspendButton}
-                        accessibilityLabel="Meghívó újraküldése"
-                      >
-                        <Ionicons
-                          name="paper-plane-outline"
-                          size={20}
-                          color={creatingInvite || !isConnected ? '#BBB' : '#4A90D9'}
+                      <View style={styles.rowMenu}>
+                        <RowMenuButton
+                          items={[
+                            // Any member can resend, as any member can invite.
+                            {
+                              key: 'resend',
+                              icon: 'paper-plane-outline',
+                              label: 'Újraküldés',
+                              onPress: () => handleInvite(invite.email, { resend: true }),
+                              disabled: creatingInvite || !isConnected,
+                            },
+                            // Whoever sent it may withdraw it as well as the
+                            // owner: any member can invite, so any member can
+                            // mistype an address.
+                            ...(canRevoke
+                              ? [
+                                  {
+                                    key: 'revoke',
+                                    icon: 'close-circle-outline' as const,
+                                    label: 'Visszavonás',
+                                    onPress: () => setPendingRevoke(invite),
+                                    destructive: true,
+                                    disabled: working || !isConnected,
+                                  },
+                                ]
+                              : []),
+                          ]}
                         />
-                      </Pressable>
-                      {canRevoke ? (
-                        <Pressable
-                          onPress={() => setPendingRevoke(invite)}
-                          hitSlop={10}
-                          disabled={working || !isConnected}
-                          style={styles.suspendButton}
-                          accessibilityLabel="Meghívó visszavonása"
-                        >
-                          <Ionicons
-                            name="close-circle-outline"
-                            size={20}
-                            color={working || !isConnected ? '#BBB' : '#D9534F'}
-                          />
-                        </Pressable>
-                      ) : null}
-                    </Pressable>
+                      </View>
+                    </View>
                   );
                 })}
               </View>
@@ -368,8 +372,12 @@ const styles = StyleSheet.create({
     color: '#D9534F',
     fontWeight: '700',
   },
-  suspendButton: {
+  rowMenu: {
     marginLeft: 12,
+  },
+  // The width of RowMenuButton: its 20 pt icon plus padding.
+  rowMenuSpacer: {
+    width: 28,
   },
   invitesLoading: {
     paddingVertical: 14,

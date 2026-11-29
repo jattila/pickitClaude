@@ -1,5 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { SwipeableActionRow } from './SwipeableActionRow';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { RowMenuButton } from './RowMenuButton';
 import type { ShoppingList } from '../data/types';
 
 interface ListRowProps {
@@ -26,28 +26,38 @@ export function ListRow({
   onUnshareRequest,
 }: ListRowProps) {
   return (
-    <SwipeableActionRow
-      onPress={onPress}
-      actions={[
-        ...(sharedWith && onUnshareRequest
-          ? [{ key: 'unshare', icon: '🔒', label: 'Nem osztom', onPress: onUnshareRequest }]
-          : []),
-        { key: 'rename', icon: '✏️', label: 'Átnevezés', onPress: onRenameRequest },
-        { key: 'delete', icon: '🗑️', label: 'Törlés', onPress: onDeleteRequest, destructive: true },
-      ]}
-    >
-      <View style={styles.row}>
-        <View style={styles.textColumn}>
-          <Text style={styles.name}>{list.name}</Text>
-          {sharedWith ? (
-            <Text style={styles.sharedWith} numberOfLines={1}>
-              megosztva · {sharedWith}
-            </Text>
-          ) : null}
-        </View>
-        <Text style={styles.chevron}>›</Text>
+    <Pressable style={styles.row} onPress={onPress}>
+      <View style={styles.textColumn}>
+        <Text style={styles.name}>{list.name}</Text>
+        {sharedWith ? (
+          <Text style={styles.sharedWith} numberOfLines={1}>
+            megosztva · {sharedWith}
+          </Text>
+        ) : null}
       </View>
-    </SwipeableActionRow>
+      <RowMenuButton
+        items={[
+          ...(sharedWith && onUnshareRequest
+            ? [
+                {
+                  key: 'unshare',
+                  icon: 'lock-closed-outline' as const,
+                  label: 'Nem osztom tovább',
+                  onPress: onUnshareRequest,
+                },
+              ]
+            : []),
+          { key: 'rename', icon: 'create-outline', label: 'Átnevezés', onPress: onRenameRequest },
+          {
+            key: 'delete',
+            icon: 'trash-outline',
+            label: 'Törlés',
+            onPress: onDeleteRequest,
+            destructive: true,
+          },
+        ]}
+      />
+    </Pressable>
   );
 }
 
@@ -57,7 +67,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 16,
-    paddingHorizontal: 20,
+    paddingLeft: 20,
+    paddingRight: 12,
     backgroundColor: 'white',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#E0E0E0',
@@ -74,9 +85,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#4A90D9',
     marginTop: 2,
-  },
-  chevron: {
-    fontSize: 20,
-    color: '#BBB',
   },
 });
