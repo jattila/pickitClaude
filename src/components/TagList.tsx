@@ -1,68 +1,104 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useCategories } from '../hooks/useCategories';
+import { useTags } from '../hooks/useTags';
 import { RowMenuButton } from './RowMenuButton';
 import { PromptDialog } from './PromptDialog';
 import { ConfirmDialog } from './ConfirmDialog';
-import type { Category } from '../data/types';
+import { StoreIcon } from './StoreIcon';
+import type { TagKind } from '../config/tags';
+import type { ScopeTag } from '../data/types';
+
+const TEXTS: Record<
+  TagKind,
+  {
+    intro: string;
+    empty: string;
+    add: string;
+    createTitle: string;
+    placeholder: string;
+    renameTitle: string;
+    deleteTitle: string;
+    deleteMessage: (name: string) => string;
+  }
+> = {
+  categories: {
+    intro:
+      'A lista ebben a sorrendben csoportosítja a tételeket. Rakd őket abba a sorrendbe, ahogy a boltban haladsz.',
+    empty: 'Még nincs egyetlen kategória sem.',
+    add: '+ Új kategória',
+    createTitle: 'Új kategória',
+    placeholder: 'pl. Bio bolt, Gyógyszer',
+    renameTitle: 'Kategória átnevezése',
+    deleteTitle: 'Kategória törlése',
+    deleteMessage: (name) => `Biztosan törlöd: „${name}”? A benne lévő tételek az Egyéb alá kerülnek.`,
+  },
+  stores: {
+    intro:
+      'A lista fölötti szűrősáv ebben a sorrendben mutatja a boltokat. Tedd előre azokat, ahová a legtöbbet jársz.',
+    empty: 'Még nincs egyetlen bolt sem.',
+    add: '+ Új bolt',
+    createTitle: 'Új bolt',
+    placeholder: 'pl. Príma, piac',
+    renameTitle: 'Bolt átnevezése',
+    deleteTitle: 'Bolt törlése',
+    deleteMessage: (name) => `Biztosan törlöd: „${name}”? Az ide sorolt tételek bolt nélküliek lesznek.`,
+  },
+};
 
 /**
- * The categories of one scope (null = personal), in the order the list shows
- * them, which is meant to be the walk through the shop.
+ * The categories or shops of one scope (null = personal), in their hand-set
+ * order: for categories the walk through the shop, for shops their place in
+ * the list's shop filter.
  *
  * Reordered with ▲▼ buttons rather than by dragging, for the same reason the
  * rows have a ⋮ instead of a long press: what a row can do should be visible
  * on it.
  */
-export function CategoryList({ groupId }: { groupId: string | null }) {
-  const { categories, loading, createCategory, renameCategory, deleteCategory, moveCategory } =
-    useCategories(groupId);
+export function TagList({ kind, groupId }: { kind: TagKind; groupId: string | null }) {
+  const { tags, loading, createTag, renameTag, deleteTag, moveTag } = useTags(kind, groupId);
+  const texts = TEXTS[kind];
   const [creating, setCreating] = useState(false);
-  const [renaming, setRenaming] = useState<Category | null>(null);
-  const [deleting, setDeleting] = useState<Category | null>(null);
+  const [renaming, setRenaming] = useState<ScopeTag | null>(null);
+  const [deleting, setDeleting] = useState<ScopeTag | null>(null);
 
-  const move = (category: Category, direction: -1 | 1) => {
-    moveCategory(category.id, direction).catch(() => undefined);
+  const move = (tag: ScopeTag, direction: -1 | 1) => {
+    moveTag(tag.id, direction).catch(() => undefined);
   };
 
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.intro}>
-          A lista ebben a sorrendben csoportosítja a tételeket. Rakd őket abba a sorrendbe, ahogy a
-          boltban haladsz.
-        </Text>
+        <Text style={styles.intro}>{texts.intro}</Text>
 
-        {!loading && categories.length === 0 ? (
-          <Text style={styles.emptyText}>Még nincs egyetlen kategória sem.</Text>
-        ) : null}
+        {!loading && tags.length === 0 ? <Text style={styles.emptyText}>{texts.empty}</Text> : null}
 
-        {categories.map((category, index) => (
-          <View key={category.id} style={styles.row}>
-            <Text style={styles.name}>{category.name}</Text>
+        {tags.map((tag, index) => (
+          <View key={tag.id} style={styles.row}>
+            {kind === 'stores' ? <StoreIcon store={tag} size={26} /> : null}
+            <Text style={styles.name}>{tag.name}</Text>
             <Pressable
-              onPress={() => move(category, -1)}
+              onPress={() => move(tag, -1)}
               disabled={index === 0}
               hitSlop={6}
               style={styles.moveButton}
               accessibilityRole="button"
-              accessibilityLabel={`${category.name} feljebb`}
+              accessibilityLabel={`${tag.name} feljebb`}
             >
               <Ionicons name="chevron-up" size={20} color={index === 0 ? '#DDD' : '#4A90D9'} />
             </Pressable>
             <Pressable
-              onPress={() => move(category, 1)}
-              disabled={index === categories.length - 1}
+              onPress={() => move(tag, 1)}
+              disabled={index === tags.length - 1}
               hitSlop={6}
               style={styles.moveButton}
               accessibilityRole="button"
-              accessibilityLabel={`${category.name} lejjebb`}
+              accessibilityLabel={`${tag.name} lejjebb`}
             >
               <Ionicons
                 name="chevron-down"
                 size={20}
-                color={index === categories.length - 1 ? '#DDD' : '#4A90D9'}
+                color={index === tags.length - 1 ? '#DDD' : '#4A90D9'}
               />
             </Pressable>
             <RowMenuButton
@@ -71,13 +107,13 @@ export function CategoryList({ groupId }: { groupId: string | null }) {
                   key: 'rename',
                   icon: 'create-outline',
                   label: 'Átnevezés',
-                  onPress: () => setRenaming(category),
+                  onPress: () => setRenaming(tag),
                 },
                 {
                   key: 'delete',
                   icon: 'trash-outline',
                   label: 'Törlés',
-                  onPress: () => setDeleting(category),
+                  onPress: () => setDeleting(tag),
                   destructive: true,
                 },
               ]}
@@ -86,44 +122,44 @@ export function CategoryList({ groupId }: { groupId: string | null }) {
         ))}
 
         <Pressable style={styles.addButton} onPress={() => setCreating(true)}>
-          <Text style={styles.addButtonLabel}>+ Új kategória</Text>
+          <Text style={styles.addButtonLabel}>{texts.add}</Text>
         </Pressable>
       </ScrollView>
 
       <PromptDialog
         visible={creating}
-        title="Új kategória"
-        placeholder="pl. Bio bolt, Gyógyszer"
+        title={texts.createTitle}
+        placeholder={texts.placeholder}
         confirmLabel="Létrehozás"
         capitalize
         onCancel={() => setCreating(false)}
         onConfirm={async (name) => {
-          await createCategory(name);
+          await createTag(name);
           setCreating(false);
         }}
       />
 
       <PromptDialog
         visible={!!renaming}
-        title="Kategória átnevezése"
+        title={texts.renameTitle}
         initialValue={renaming?.name ?? ''}
         capitalize
         onCancel={() => setRenaming(null)}
         onConfirm={async (name) => {
-          if (renaming) await renameCategory(renaming.id, name);
+          if (renaming) await renameTag(renaming.id, name);
           setRenaming(null);
         }}
       />
 
       <ConfirmDialog
         visible={!!deleting}
-        title="Kategória törlése"
-        message={`Biztosan törlöd: „${deleting?.name}”? A benne lévő tételek az Egyéb alá kerülnek.`}
+        title={texts.deleteTitle}
+        message={texts.deleteMessage(deleting?.name ?? '')}
         confirmLabel="Törlés"
         destructive
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
-          if (deleting) deleteCategory(deleting.id).catch(() => undefined);
+          if (deleting) deleteTag(deleting.id).catch(() => undefined);
           setDeleting(null);
         }}
       />

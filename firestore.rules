@@ -100,6 +100,11 @@ service cloud.firestore {
       match /categories/{categoryId} {
         allow read, write: if isSignedIn() && request.auth.uid == uid;
       }
+
+      // The shops for the user's personal lists, with the same marker.
+      match /stores/{storeId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
     }
 
     match /groups/{groupId} {
@@ -137,6 +142,12 @@ service cloud.firestore {
       // The group's shop sections: every member shops the same aisles, so any
       // of them may add, rename, reorder or remove one.
       match /categories/{categoryId} {
+        allow read, write:
+          if isGroupMember(get(/databases/$(database)/documents/groups/$(groupId)).data);
+      }
+
+      // The group's shops, open to every member the same way.
+      match /stores/{storeId} {
         allow read, write:
           if isGroupMember(get(/databases/$(database)/documents/groups/$(groupId)).data);
       }

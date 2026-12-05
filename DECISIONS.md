@@ -490,3 +490,55 @@ oda.
 
 **Átmenet:** a régi appverzió még az azonosítóval dönt, ezért amíg frissül, egynek
 veszi a két írásmódot. Ez adatot nem ront el.
+
+## Boltok: szűrés a lista fölött, saját rajzú ikonokkal
+
+**Döntés (2026-12-05):**
+- A tételhez a kategória mellett egy bolt is rendelhető, legfeljebb egy.
+- A lista fölötti sávban egy boltra szűrve csak az ott megveendő és a bolt nélküli
+  tételek maradnak.
+- 12 alapbolt van: Aldi, Lidl, Tesco, Spar, Auchan, CBA, Coop, Roni, Interspar,
+  Penny, dm, Rossmann. A készlet a kategóriákhoz hasonlóan bővíthető.
+
+**Miért szűrés, és nem csoportosítás:** a boltban állva az számít, mit kell ott
+venni. A kategóriák szerinti csoportosítás közben is kell, mert a bolton belüli
+utat követi. Ha a boltok szerinti tagolás is erre kerülne, két szint fejléc lenne
+egymásba ágyazva egy telefonképernyőn.
+
+**A „bolt nélkül” azt jelenti, hogy bárhol megvehető:** a legtöbb tételt (tej,
+kenyér) bárhol meg lehet venni. Ezért szűréskor is látszanak, különben minden
+tételhez boltot kellene választani, hogy a szűrés használható legyen.
+- A „Megvéve” rész szűréskor is teljes, mert az már a bevásárlás története.
+- Ha egy boltot törölnek, a hozzá rendelt tételek bolt nélküliek lesznek. A kód
+  ugyanúgy kezeli, mint a törölt kategóriát: a hivatkozás megmarad, de ismeretlen
+  azonosítónak számít.
+
+**A kategóriák kódját általánosítottam, nem lemásoltam:** a bolt pontosan úgy
+viselkedik, mint a kategória.
+- Mindkettő hatókörhöz tartozó, kézzel rendezett névkészlet `_seeded` jelzővel.
+- A katalógus mindkettőnél megjegyzi a legutóbbit, és megosztáskor mindkettőt át
+  kell vinni.
+- Egy `TagKind` paraméter (`'categories' | 'stores'`) választja ki a
+  gyűjteményt, a táblát, az alapkészletet és a szövegeket (`src/config/tags.ts`).
+  - A Firestore-ban `users/{uid}/stores` és `groups/{gid}/stores`;
+  - a vendég adatbázisában `stores` tábla.
+  - A vendég `_seeded` jelzője a kategóriáknál régi néven maradt, a meglévő
+    telepítések miatt; a boltoké `_seeded_stores`.
+
+**Saját rajz, nem hivatalos logó:**
+- Az ikonok (`StoreIcon`) a láncok színeit és jellegzetes formáit idézik,
+  leegyszerűsítve. A valódi logók 20–24 pt-on olvashatatlanok lennének.
+- A hivatalos logókhoz a nyilvános áruházi kiadásnál a márkatulajdonos engedélye
+  kellhet (App Store 5.2.1).
+- A rajz a bolt azonosítójához tartozik, így egy átnevezett alapbolt megtartja.
+- A saját boltok a nevük kezdőbetűit kapják egy azonosítóból számolt színen.
+- A Coop és a Roni színei becslések, mert nem találtam rájuk megbízható forrást.
+
+**Miért került be az SVG:** a rajzokhoz a `react-native-svg` kellett (15.12.1, ezt
+írja elő az SDK 54). Natív modul, ezért megváltozott a fingerprint, és új buildek
+kellettek. Ugyanebben a körben frissült három javítóverzió az SDK 54-en belül:
+`expo` 54.0.37, `expo-constants` 18.0.14 és `expo-updates` 29.0.20.
+
+**A szűrés listánként él, az app újraindításáig:** `uiStore.storeFilters`.
+- Egy lista elhagyása és újbóli megnyitása után is megmarad.
+- Újraindításkor elvész, mert arról szól, melyik boltban állsz éppen.

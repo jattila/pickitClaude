@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRepository } from '../data/useRepository';
 import { useAuthStore } from '../store/authStore';
-import type { ShoppingItem } from '../data/types';
+import type { NewItemDetails, ShoppingItem } from '../data/types';
 
 /**
  * Favourites first, then in the order the items were added, the way a list on
@@ -45,9 +45,9 @@ export function useListItems(listId: string | null) {
     activeItems,
     checkedItems,
     loading,
-    addItem: (rawName: string, quantity?: string | null, categoryId?: string | null) => {
+    addItem: (rawName: string, details?: NewItemDetails) => {
       if (!listId) throw new Error('Nincs kiválasztott lista.');
-      return repo.addItem(listId, rawName, quantity, categoryId);
+      return repo.addItem(listId, rawName, details);
     },
     renameItem: (itemId: string, newName: string) => {
       if (!listId) throw new Error('Nincs kiválasztott lista.');
@@ -64,6 +64,10 @@ export function useListItems(listId: string | null) {
     setItemCategory: (itemId: string, categoryId: string | null) => {
       if (!listId) throw new Error('Nincs kiválasztott lista.');
       return repo.setItemCategory(listId, itemId, categoryId);
+    },
+    setItemStore: (itemId: string, storeId: string | null) => {
+      if (!listId) throw new Error('Nincs kiválasztott lista.');
+      return repo.setItemStore(listId, itemId, storeId);
     },
     // The checker's name comes from the signed-in user, not the caller —
     // previously nothing passed it through and checked items always ended up

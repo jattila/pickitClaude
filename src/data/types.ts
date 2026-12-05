@@ -20,6 +20,11 @@ export interface ShoppingItem {
    * it under "Egyéb".
    */
   categoryId: string | null;
+  /**
+   * Where to buy it, among the scope's shops. Null means anywhere, and so does
+   * an id that no longer exists.
+   */
+  storeId: string | null;
   checked: boolean;
   checkedBy: string | null; // uid of whoever checked it; always null locally (guests have no other members)
   checkedByName: string | null;
@@ -37,20 +42,35 @@ export interface CatalogEntry {
   createdAt: number;
   /** The category this product was last put in, offered again the next time it is added. */
   categoryId: string | null;
+  /** Likewise the shop it was last bought at. */
+  storeId: string | null;
 }
 
 /**
- * A shop section ("Pékáru", "Tejtermék, tojás"), one set per scope: each group
- * has its own, and so does each user for their personal lists.
+ * One of a scope's named, hand-ordered sets (see TagKind): each group has its
+ * own, and so does each user for their personal lists.
  *
- * The id is fixed when the category is made, so a rename never cuts the items
- * that point at it loose. `order` is the walk through the shop, set by hand.
+ * The id is fixed when the tag is made, so a rename never cuts the items that
+ * point at it loose.
  */
-export interface Category {
+export interface ScopeTag {
   id: string;
   name: string;
   order: number;
   createdAt: number;
+}
+
+/** A shop section ("Pékáru", "Tejtermék, tojás"); `order` is the walk through the shop. */
+export type Category = ScopeTag;
+
+/** A shop ("Lidl"); `order` is where it sits in the list's shop filter. */
+export type Store = ScopeTag;
+
+/** What can come along with a name when an item is added. */
+export interface NewItemDetails {
+  quantity?: string | null;
+  categoryId?: string | null;
+  storeId?: string | null;
 }
 
 /** Result of attempting to add an item that already exists and is checked — used to drive the "restore?" confirm dialog. */

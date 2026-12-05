@@ -1,9 +1,16 @@
 import { getDb } from './db';
 import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
-import { CATEGORIES_SEEDED_ID, defaultCategories } from '../../config/defaultCategories';
-import { sortCategories } from '../../utils/sortCategories';
-import type { AddItemResult, CatalogEntry, Category, ShoppingItem, ShoppingList } from '../types';
+import { TAG_KINDS, type TagKind } from '../../config/tags';
+import { sortTags } from '../../utils/sortTags';
+import type {
+  AddItemResult,
+  CatalogEntry,
+  NewItemDetails,
+  ScopeTag,
+  ShoppingItem,
+  ShoppingList,
+} from '../types';
 
 function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -19,7 +26,7 @@ function toShoppingList(row: any): ShoppingList {
   };
 }
 
-function toCategory(row: any): Category {
+function toTag(row: any): ScopeTag {
   return { id: row.id, name: row.name, order: row.sortOrder, createdAt: row.createdAt };
 }
 
@@ -32,6 +39,7 @@ function toShoppingItem(row: any): ShoppingItem {
     quantity: row.quantity ?? null,
     favorite: !!row.favorite,
     categoryId: row.categoryId ?? null,
+    storeId: row.storeId ?? null,
     checked: !!row.checked,
     checkedBy: null,
     checkedByName: row.checkedByName ?? null,
@@ -45,10 +53,13 @@ function toShoppingItem(row: any): ShoppingItem {
 class LocalListsRepositoryImpl implements ListsRepository {
   private listsListeners = new Set<(lists: ShoppingList[]) => void>();
   private itemsListeners = new Map<string, Set<(items: ShoppingItem[]) => void>>();
-  private categoriesListeners = new Set<(categories: Category[]) => void>();
+  private tagListeners: Record<TagKind, Set<(tags: ScopeTag[]) => void>> = {
+    categories: new Set(),
+    stores: new Set(),
+  };
   // The home screen and an open list both ask for the defaults as they mount;
   // the second ask joins the first instead of racing it.
-  private seeding: Promise<void> | null = null;
+  private seeding: Partial<Record<TagKind, Promise<void>>> = {};
 
   private async notifyListsChanged() {
     if (this.listsListeners.size === 0) return;
@@ -63,10 +74,10 @@ class LocalListsRepositoryImpl implements ListsRepository {
     listeners.forEach((cb) => cb(items));
   }
 
-  private async notifyCategoriesChanged() {
-    if (this.categoriesListeners.size === 0) return;
-    const categories = await this.getCategories();
-    this.categoriesListeners.forEach((cb) => cb(categories));
+  private async notifyTagsChanged(kind: TagKind) {
+    if (this.tagListeners[kind].size === 0) return;
+    const tags = await this.getTags(kind);
+    this.tagListeners[kind].forEach((cb) => cb(tags));
   }
 
   async getLists(): Promise<ShoppingList[]> {
@@ -181,12 +192,10 @@ class LocalListsRepositoryImpl implements ListsRepository {
     return () => listeners.delete(onChange);
   }
 
-  async addItem(
-    listId: string,
-    rawName: string,
-    quantity: string | null = null,
-    categoryId: string | null = null
-  ): Promise<AddItemResult> {
+  async addItem(listId: string, rawName: string, details: NewItemDetails = {}): Promise<AddItemResult> {
+    const quantity = details.quantity ?? null;
+    const categoryId = details.categoryId ?? null;
+    const storeId = details.storeId ?? null;
     const trimmed = toDisplayName(rawName);
     const { normalizedName, id: slugId } = toItemId(trimmed);
     const db = await getDb();
@@ -212,11 +221,11 @@ class LocalListsRepositoryImpl implements ListsRepository {
     const id = slugTaken ? generateId('item') : slugId;
 
     await db.runAsync(
-      `INSERT INTO items (id, listId, name, normalizedName, quantity, favorite, categoryId, checked, checkedByName, checkedAt, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, 0, ?, 0, NULL, NULL, ?, ?)`,
-      [id, listId, trimmed, normalizedName, quantity, categoryId, now, now]
+      `INSERT INTO items (id, listId, name, normalizedName, quantity, favorite, categoryId, storeId, checked, checkedByName, checkedAt, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?, 0, NULL, NULL, ?, ?)`,
+      [id, listId, trimmed, normalizedName, quantity, categoryId, storeId, now, now]
     );
-    await this.upsertCatalog(trimmed, normalizedName, slugId, now, categoryId);
+    await this.upsertCatalog(trimmed, normalizedName, slugId, now, { categoryId, storeId });
     await this.notifyItemsChanged(listId);
 
     const item: ShoppingItem = {
@@ -227,6 +236,7 @@ class LocalListsRepositoryImpl implements ListsRepository {
       quantity,
       favorite: false,
       categoryId,
+      storeId,
       checked: false,
       checkedBy: null,
       checkedByName: null,
@@ -247,32 +257,32 @@ class LocalListsRepositoryImpl implements ListsRepository {
   }
 
   /**
-   * A null category leaves the remembered one alone: adding a product without
-   * picking a section is not a statement that it has none. `slugId` is the id
-   * a new entry gets if no other entry holds it already.
+   * A null category or shop leaves the remembered one alone: adding a product
+   * without picking one is not a statement that it has none. `slugId` is the
+   * id a new entry gets if no other entry holds it already.
    */
   private async upsertCatalog(
     name: string,
     normalizedName: string,
     slugId: string,
     now: number,
-    categoryId: string | null
+    { categoryId, storeId }: { categoryId: string | null; storeId: string | null }
   ) {
     const db = await getDb();
     const existing = await this.findCatalogRow(name, normalizedName);
     if (existing) {
       await db.runAsync(
         `UPDATE catalog SET name = ?, usageCount = usageCount + 1, lastUsedAt = ?,
-           categoryId = COALESCE(?, categoryId) WHERE id = ?`,
-        [name, now, categoryId, existing.id]
+           categoryId = COALESCE(?, categoryId), storeId = COALESCE(?, storeId) WHERE id = ?`,
+        [name, now, categoryId, storeId, existing.id]
       );
       return;
     }
     const slugTaken = await db.getFirstAsync('SELECT id FROM catalog WHERE id = ?', [slugId]);
     await db.runAsync(
-      `INSERT INTO catalog (id, name, normalizedName, usageCount, lastUsedAt, createdAt, categoryId)
-       VALUES (?, ?, ?, 1, ?, ?, ?)`,
-      [slugTaken ? generateId('cat') : slugId, name, normalizedName, now, now, categoryId]
+      `INSERT INTO catalog (id, name, normalizedName, usageCount, lastUsedAt, createdAt, categoryId, storeId)
+       VALUES (?, ?, ?, 1, ?, ?, ?, ?)`,
+      [slugTaken ? generateId('cat') : slugId, name, normalizedName, now, now, categoryId, storeId]
     );
   }
 
@@ -286,9 +296,10 @@ class LocalListsRepositoryImpl implements ListsRepository {
     oldNormalizedName: string,
     newName: string,
     newNormalizedName: string,
-    categoryId: string | null,
+    remembered: { categoryId: string | null; storeId: string | null },
     now: number
   ) {
+    const { categoryId, storeId } = remembered;
     const db = await getDb();
     const oldEntry = await this.findCatalogRow(oldName, oldNormalizedName);
     const newEntry = await this.findCatalogRow(newName, newNormalizedName);
@@ -297,17 +308,18 @@ class LocalListsRepositoryImpl implements ListsRepository {
         await db.runAsync('DELETE FROM catalog WHERE id = ?', [oldEntry.id]);
       }
       await db.runAsync(
-        'UPDATE catalog SET name = ?, lastUsedAt = ?, categoryId = COALESCE(?, categoryId) WHERE id = ?',
-        [newName, now, categoryId, newEntry.id]
+        `UPDATE catalog SET name = ?, lastUsedAt = ?, categoryId = COALESCE(?, categoryId),
+           storeId = COALESCE(?, storeId) WHERE id = ?`,
+        [newName, now, categoryId, storeId, newEntry.id]
       );
     } else if (oldEntry) {
       await db.runAsync(
         `UPDATE catalog SET name = ?, normalizedName = ?, lastUsedAt = ?,
-           categoryId = COALESCE(?, categoryId) WHERE id = ?`,
-        [newName, newNormalizedName, now, categoryId, oldEntry.id]
+           categoryId = COALESCE(?, categoryId), storeId = COALESCE(?, storeId) WHERE id = ?`,
+        [newName, newNormalizedName, now, categoryId, storeId, oldEntry.id]
       );
     } else {
-      await this.upsertCatalog(newName, newNormalizedName, toItemId(newName).id, now, categoryId);
+      await this.upsertCatalog(newName, newNormalizedName, toItemId(newName).id, now, remembered);
     }
   }
 
@@ -346,7 +358,7 @@ class LocalListsRepositoryImpl implements ListsRepository {
         existing.normalizedName,
         trimmed,
         normalizedName,
-        existing.categoryId ?? null,
+        { categoryId: existing.categoryId ?? null, storeId: existing.storeId ?? null },
         now
       );
     }
@@ -375,22 +387,35 @@ class LocalListsRepositoryImpl implements ListsRepository {
     await this.notifyItemsChanged(listId);
   }
 
-  async setItemCategory(listId: string, itemId: string, categoryId: string | null): Promise<void> {
+  setItemCategory(listId: string, itemId: string, categoryId: string | null): Promise<void> {
+    return this.setItemTag(listId, itemId, 'categoryId', categoryId);
+  }
+
+  setItemStore(listId: string, itemId: string, storeId: string | null): Promise<void> {
+    return this.setItemTag(listId, itemId, 'storeId', storeId);
+  }
+
+  private async setItemTag(
+    listId: string,
+    itemId: string,
+    column: 'categoryId' | 'storeId',
+    tagId: string | null
+  ): Promise<void> {
     const db = await getDb();
-    await db.runAsync('UPDATE items SET categoryId = ?, updatedAt = ? WHERE listId = ? AND id = ?', [
-      categoryId,
+    await db.runAsync(`UPDATE items SET ${column} = ?, updatedAt = ? WHERE listId = ? AND id = ?`, [
+      tagId,
       Date.now(),
       listId,
       itemId,
     ]);
-    // Unlike adding, choosing "no category" here is deliberate, so it is
-    // remembered as well.
+    // Unlike adding, choosing "none" here is deliberate, so it is remembered
+    // as well.
     const item = await db.getFirstAsync<any>('SELECT name, normalizedName FROM items WHERE listId = ? AND id = ?', [
       listId,
       itemId,
     ]);
     const entry = item ? await this.findCatalogRow(item.name, item.normalizedName) : null;
-    if (entry) await db.runAsync('UPDATE catalog SET categoryId = ? WHERE id = ?', [categoryId, entry.id]);
+    if (entry) await db.runAsync(`UPDATE catalog SET ${column} = ? WHERE id = ?`, [tagId, entry.id]);
     await this.notifyItemsChanged(listId);
   }
 
@@ -438,6 +463,7 @@ class LocalListsRepositoryImpl implements ListsRepository {
       lastUsedAt: row.lastUsedAt,
       createdAt: row.createdAt,
       categoryId: row.categoryId ?? null,
+      storeId: row.storeId ?? null,
     }));
   }
 
@@ -468,97 +494,102 @@ class LocalListsRepositoryImpl implements ListsRepository {
     await db.runAsync('DELETE FROM catalog WHERE id = ?', [catalogId]);
   }
 
-  // Guests have no groups, so every category method ignores the scope: there
-  // is only the one local set.
+  // Guests have no groups, so every tag method ignores the scope: there is
+  // only the one local set of each kind. The table is named after the kind.
 
-  private async getCategories(): Promise<Category[]> {
+  private async getTags(kind: TagKind): Promise<ScopeTag[]> {
     const db = await getDb();
-    const rows = await db.getAllAsync('SELECT * FROM categories');
-    return sortCategories(rows.map(toCategory));
+    const rows = await db.getAllAsync(`SELECT * FROM ${kind}`);
+    return sortTags(rows.map(toTag));
   }
 
-  subscribeCategories(_groupId: string | null, onChange: (categories: Category[]) => void): () => void {
-    this.categoriesListeners.add(onChange);
-    this.getCategories().then(onChange);
-    return () => this.categoriesListeners.delete(onChange);
+  subscribeTags(kind: TagKind, _groupId: string | null, onChange: (tags: ScopeTag[]) => void): () => void {
+    this.tagListeners[kind].add(onChange);
+    this.getTags(kind).then(onChange);
+    return () => this.tagListeners[kind].delete(onChange);
   }
 
-  ensureDefaultCategories(_groupId: string | null): Promise<void> {
-    if (!this.seeding) {
-      this.seeding = this.seedDefaultCategories().finally(() => {
-        this.seeding = null;
+  ensureDefaultTags(kind: TagKind, _groupId: string | null): Promise<void> {
+    let pending = this.seeding[kind];
+    if (!pending) {
+      pending = this.seedDefaultTags(kind).finally(() => {
+        delete this.seeding[kind];
       });
+      this.seeding[kind] = pending;
     }
-    return this.seeding;
+    return pending;
   }
 
-  private async seedDefaultCategories(): Promise<void> {
+  private async seedDefaultTags(kind: TagKind): Promise<void> {
     const db = await getDb();
-    const seeded = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', [CATEGORIES_SEEDED_ID]);
+    const { defaults, localSeededKey } = TAG_KINDS[kind];
+    const seeded = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', [localSeededKey]);
     if (seeded) return;
     const now = Date.now();
     // OR IGNORE, and the marker last: if this is cut short, the next run
     // fills in the rest without doubling anything.
-    for (const category of defaultCategories()) {
-      await db.runAsync(
-        'INSERT OR IGNORE INTO categories (id, name, sortOrder, createdAt) VALUES (?, ?, ?, ?)',
-        [category.id, category.name, category.order, now]
-      );
+    for (const tag of defaults()) {
+      await db.runAsync(`INSERT OR IGNORE INTO ${kind} (id, name, sortOrder, createdAt) VALUES (?, ?, ?, ?)`, [
+        tag.id,
+        tag.name,
+        tag.order,
+        now,
+      ]);
     }
-    await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
-      CATEGORIES_SEEDED_ID,
-      String(now),
-    ]);
-    await this.notifyCategoriesChanged();
+    await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [localSeededKey, String(now)]);
+    await this.notifyTagsChanged(kind);
   }
 
-  async createCategory(_groupId: string | null, name: string, order: number): Promise<Category> {
+  async createTag(kind: TagKind, _groupId: string | null, name: string, order: number): Promise<ScopeTag> {
     const db = await getDb();
     const trimmed = name.trim();
     const { normalizedName, id: baseId } = toItemId(trimmed);
-    const existing = await this.getCategories();
-    if (existing.some((c) => normalizeName(c.name) === normalizedName)) {
-      throw new Error('Már van ilyen nevű kategória.');
+    const existing = await this.getTags(kind);
+    if (existing.some((t) => normalizeName(t.name) === normalizedName)) {
+      throw new Error(TAG_KINDS[kind].duplicateName);
     }
-    // The slug can still be taken by a category since renamed to something
-    // else, whose id stayed behind.
-    const id = existing.some((c) => c.id === baseId) ? `${baseId}-${generateId('c')}` : baseId;
-    const category: Category = { id, name: trimmed, order, createdAt: Date.now() };
-    await db.runAsync('INSERT INTO categories (id, name, sortOrder, createdAt) VALUES (?, ?, ?, ?)', [
-      category.id,
-      category.name,
-      category.order,
-      category.createdAt,
+    // The slug can still be taken by a tag since renamed to something else,
+    // whose id stayed behind.
+    const id = existing.some((t) => t.id === baseId) ? `${baseId}-${generateId('c')}` : baseId;
+    const tag: ScopeTag = { id, name: trimmed, order, createdAt: Date.now() };
+    await db.runAsync(`INSERT INTO ${kind} (id, name, sortOrder, createdAt) VALUES (?, ?, ?, ?)`, [
+      tag.id,
+      tag.name,
+      tag.order,
+      tag.createdAt,
     ]);
-    await this.notifyCategoriesChanged();
-    return category;
+    await this.notifyTagsChanged(kind);
+    return tag;
   }
 
-  async renameCategory(_groupId: string | null, categoryId: string, name: string): Promise<void> {
+  async renameTag(kind: TagKind, _groupId: string | null, tagId: string, name: string): Promise<void> {
     const db = await getDb();
     const trimmed = name.trim();
-    const existing = await this.getCategories();
-    if (existing.some((c) => c.id !== categoryId && normalizeName(c.name) === normalizeName(trimmed))) {
-      throw new Error('Már van ilyen nevű kategória.');
+    const existing = await this.getTags(kind);
+    if (existing.some((t) => t.id !== tagId && normalizeName(t.name) === normalizeName(trimmed))) {
+      throw new Error(TAG_KINDS[kind].duplicateName);
     }
-    await db.runAsync('UPDATE categories SET name = ? WHERE id = ?', [trimmed, categoryId]);
-    await this.notifyCategoriesChanged();
+    await db.runAsync(`UPDATE ${kind} SET name = ? WHERE id = ?`, [trimmed, tagId]);
+    await this.notifyTagsChanged(kind);
   }
 
-  async deleteCategory(_groupId: string | null, categoryId: string): Promise<void> {
+  async deleteTag(kind: TagKind, _groupId: string | null, tagId: string): Promise<void> {
     const db = await getDb();
-    await db.runAsync('DELETE FROM categories WHERE id = ?', [categoryId]);
-    await this.notifyCategoriesChanged();
+    await db.runAsync(`DELETE FROM ${kind} WHERE id = ?`, [tagId]);
+    await this.notifyTagsChanged(kind);
   }
 
-  async setCategoryOrders(_groupId: string | null, orders: { id: string; order: number }[]): Promise<void> {
+  async setTagOrders(
+    kind: TagKind,
+    _groupId: string | null,
+    orders: { id: string; order: number }[]
+  ): Promise<void> {
     const db = await getDb();
     for (const { id, order } of orders) {
-      await db.runAsync('UPDATE categories SET sortOrder = ? WHERE id = ?', [order, id]);
+      await db.runAsync(`UPDATE ${kind} SET sortOrder = ? WHERE id = ?`, [order, id]);
     }
-    await this.notifyCategoriesChanged();
+    await this.notifyTagsChanged(kind);
   }
-
 }
 
 export const LocalListsRepository: ListsRepository = new LocalListsRepositoryImpl();

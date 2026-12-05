@@ -1,14 +1,18 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RowMenuButton, type RowMenuItem } from './RowMenuButton';
-import type { ShoppingItem } from '../data/types';
+import { StoreIcon } from './StoreIcon';
+import type { ShoppingItem, Store } from '../data/types';
 
 interface ItemRowProps {
   item: ShoppingItem;
+  /** The shop the item is to be bought at, if it has one that still exists. */
+  store?: Store | null;
   onCheck: () => void;
   onRequestRestore: () => void;
   onRenameRequest: () => void;
   onQuantityRequest: () => void;
   onCategoryRequest: () => void;
+  onStoreRequest: () => void;
   onToggleFavorite: () => void;
   onDeleteRequest: () => void;
 }
@@ -21,11 +25,13 @@ function formatCheckedAt(timestamp: number | null): string {
 
 export function ItemRow({
   item,
+  store,
   onCheck,
   onRequestRestore,
   onRenameRequest,
   onQuantityRequest,
   onCategoryRequest,
+  onStoreRequest,
   onToggleFavorite,
   onDeleteRequest,
 }: ItemRowProps) {
@@ -55,6 +61,12 @@ export function ItemRow({
           label: 'Kategória',
           onPress: onCategoryRequest,
         },
+        {
+          key: 'store',
+          icon: 'storefront-outline',
+          label: 'Bolt',
+          onPress: onStoreRequest,
+        },
         deleteAction,
       ];
 
@@ -75,6 +87,11 @@ export function ItemRow({
           </Text>
         ) : null}
       </View>
+      {store ? (
+        <View style={[styles.storeIcon, item.checked && styles.storeIconChecked]}>
+          <StoreIcon store={store} size={20} />
+        </View>
+      ) : null}
       <Pressable
         onPress={onToggleFavorite}
         hitSlop={10}
@@ -129,6 +146,13 @@ const styles = StyleSheet.create({
   nameChecked: {
     textDecorationLine: 'line-through',
     color: '#999',
+  },
+  storeIcon: {
+    marginRight: 10,
+  },
+  // Bought rows are greyed out; the icon fades with them.
+  storeIconChecked: {
+    opacity: 0.45,
   },
   favoriteIcon: {
     fontSize: 22,

@@ -55,6 +55,13 @@ export default function ListsOverviewScreen() {
     inputCategory,
     openInputCategoryPicker,
     clearInputCategory,
+    storesById,
+    storeOf,
+    storeFilterBar,
+    requestItemStore,
+    inputStore,
+    openInputStorePicker,
+    clearInputStore,
     scrollTargetId,
     handleTargetLayout,
     handleAdd,
@@ -203,7 +210,10 @@ export default function ListsOverviewScreen() {
             />
           ))}
 
-        {sections.length > 0 ? <SectionHeaderRow title="Bevásárlólista" /> : null}
+        {/* The bar stays while a shop is picked, even with nothing left to
+            show, so the pick can be undone. */}
+        {sections.length > 0 || storeFilterBar ? <SectionHeaderRow title="Bevásárlólista" /> : null}
+        {storeFilterBar}
 
         {sections.map((section) => (
           <Fragment key={section.key}>
@@ -224,6 +234,8 @@ export default function ListsOverviewScreen() {
                   onRenameRequest={() => setRenamingItem(item)}
                   onQuantityRequest={() => setQuantityItem(item)}
                   onCategoryRequest={() => requestItemCategory(item)}
+                  store={storeOf(item)}
+                  onStoreRequest={() => requestItemStore(item)}
                   onToggleFavorite={() => toggleFavorite(item)}
                   onDeleteRequest={() => setDeletingItem(item)}
                 />
@@ -243,6 +255,10 @@ export default function ListsOverviewScreen() {
           category={inputCategory}
           onCategoryPress={openInputCategoryPicker}
           onCategoryClear={clearInputCategory}
+          storesById={storesById}
+          store={inputStore}
+          onStorePress={openInputStorePicker}
+          onStoreClear={clearInputStore}
         />
       </View>
 

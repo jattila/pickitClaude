@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useCatalogSuggestions } from '../hooks/useCatalogSuggestions';
 import { lowercaseFirstChar, nameKey, normalizeName, toDisplayName } from '../services/normalize';
-import type { CatalogEntry, Category } from '../data/types';
+import { StoreIcon } from './StoreIcon';
+import type { CatalogEntry, Category, Store } from '../data/types';
 
 /** What the scope's catalog knows of a name being added. */
 export interface CatalogMatch {
@@ -26,6 +27,12 @@ interface ItemNameInputProps {
   category?: Category | null;
   onCategoryPress?: () => void;
   onCategoryClear?: () => void;
+  /** The scope's shops, to show the one each suggestion was last bought at. */
+  storesById?: Map<string, Store>;
+  /** Likewise picked for the next item, and shown beside the category's chip. */
+  store?: Store | null;
+  onStorePress?: () => void;
+  onStoreClear?: () => void;
 }
 
 export function ItemNameInput({
@@ -37,6 +44,10 @@ export function ItemNameInput({
   category,
   onCategoryPress,
   onCategoryClear,
+  storesById,
+  store,
+  onStorePress,
+  onStoreClear,
 }: ItemNameInputProps) {
   const [value, setValue] = useState('');
   const [quantity, setQuantity] = useState('');
@@ -76,6 +87,7 @@ export function ItemNameInput({
             const lastCategory = suggestion.categoryId
               ? categoriesById?.get(suggestion.categoryId)
               : undefined;
+            const lastStore = suggestion.storeId ? storesById?.get(suggestion.storeId) : undefined;
             return (
               <Pressable
                 key={suggestion.id}
@@ -88,27 +100,43 @@ export function ItemNameInput({
                     <Text style={styles.suggestionCategory}> · {lastCategory.name}</Text>
                   ) : null}
                 </Text>
+                {lastStore ? <StoreIcon store={lastStore} size={18} /> : null}
               </Pressable>
             );
           })}
         </View>
       ) : null}
-      {category ? (
+      {category || store ? (
         <View style={styles.chipRow}>
-          <Pressable
-            style={styles.chip}
-            onPress={onCategoryClear}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={`Kategória: ${category.name}. Törlés`}
-          >
-            <Ionicons name="pricetag" size={13} color="#4A90D9" />
-            <Text style={styles.chipLabel}>{category.name}</Text>
-            <Ionicons name="close" size={15} color="#4A90D9" />
-          </Pressable>
+          {category ? (
+            <Pressable
+              style={styles.chip}
+              onPress={onCategoryClear}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Kategória: ${category.name}. Törlés`}
+            >
+              <Ionicons name="pricetag" size={13} color="#4A90D9" />
+              <Text style={styles.chipLabel}>{category.name}</Text>
+              <Ionicons name="close" size={15} color="#4A90D9" />
+            </Pressable>
+          ) : null}
+          {store ? (
+            <Pressable
+              style={styles.chip}
+              onPress={onStoreClear}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Bolt: ${store.name}. Törlés`}
+            >
+              <StoreIcon store={store} size={16} />
+              <Text style={styles.chipLabel}>{store.name}</Text>
+              <Ionicons name="close" size={15} color="#4A90D9" />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
-      <View style={[styles.inputRow, category && styles.inputRowUnderChip]}>
+      <View style={[styles.inputRow, (category || store) && styles.inputRowUnderChip]}>
         <TextInput
           ref={nameRef}
           value={value}
@@ -145,6 +173,21 @@ export function ItemNameInput({
               name={category ? 'pricetag' : 'pricetag-outline'}
               size={22}
               color={category ? '#4A90D9' : '#999'}
+            />
+          </Pressable>
+        ) : null}
+        {onStorePress ? (
+          <Pressable
+            onPress={onStorePress}
+            hitSlop={6}
+            style={styles.categoryButton}
+            accessibilityRole="button"
+            accessibilityLabel="Bolt választása"
+          >
+            <Ionicons
+              name={store ? 'storefront' : 'storefront-outline'}
+              size={22}
+              color={store ? '#4A90D9' : '#999'}
             />
           </Pressable>
         ) : null}
@@ -194,6 +237,8 @@ const styles = StyleSheet.create({
   },
   chipRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     paddingHorizontal: 12,
     paddingTop: 8,
     backgroundColor: 'white',
@@ -229,10 +274,14 @@ const styles = StyleSheet.create({
     borderTopColor: '#E0E0E0',
   },
   suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingVertical: 10,
     paddingHorizontal: 20,
   },
   suggestionText: {
+    flex: 1,
     fontSize: 15,
     color: '#333',
   },

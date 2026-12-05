@@ -4,15 +4,15 @@ import { useCatalogEntries } from '../hooks/useCatalogEntries';
 import { CatalogRow } from './CatalogRow';
 import { PromptDialog } from './PromptDialog';
 import { ConfirmDialog } from './ConfirmDialog';
-import { CategoryList } from './CategoryList';
+import { TagList } from './TagList';
 import type { CatalogEntry } from '../data/types';
 
-type CatalogTab = 'products' | 'categories';
+type CatalogTab = 'products' | 'categories' | 'stores';
 
 /**
  * The catalog editor for one scope: null = personal, otherwise that group's.
- * Products and categories sit side by side here because both are what the
- * scope remembers, and both are edited by the same people.
+ * Products, categories and shops sit side by side here because all three are
+ * what the scope remembers, and all are edited by the same people.
  */
 export function CatalogView({ groupId }: { groupId: string | null }) {
   const [tab, setTab] = useState<CatalogTab>('products');
@@ -24,6 +24,7 @@ export function CatalogView({ groupId }: { groupId: string | null }) {
           [
             { key: 'products', label: 'Termékek' },
             { key: 'categories', label: 'Kategóriák' },
+            { key: 'stores', label: 'Boltok' },
           ] as const
         ).map(({ key, label }) => (
           <Pressable
@@ -37,7 +38,7 @@ export function CatalogView({ groupId }: { groupId: string | null }) {
           </Pressable>
         ))}
       </View>
-      {tab === 'products' ? <ProductList groupId={groupId} /> : <CategoryList groupId={groupId} />}
+      {tab === 'products' ? <ProductList groupId={groupId} /> : <TagList kind={tab} groupId={groupId} />}
     </View>
   );
 }

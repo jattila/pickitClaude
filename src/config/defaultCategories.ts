@@ -27,10 +27,3 @@ const DEFAULT_CATEGORY_NAMES = [
 export function defaultCategories(): { id: string; name: string; order: number }[] {
   return DEFAULT_CATEGORY_NAMES.map((name, index) => ({ id: toItemId(name).id, name, order: index }));
 }
-
-/**
- * Marks a scope whose defaults have been written, so deleting every category
- * does not bring them back. Kept beside the categories themselves, under an id
- * no category can have: slugs never start with an underscore.
- */
-export const CATEGORIES_SEEDED_ID = '_seeded';

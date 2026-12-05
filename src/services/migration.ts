@@ -1,7 +1,7 @@
 import { collection, doc, getDocs, writeBatch } from '@react-native-firebase/firestore';
 import { firestore } from './firebase';
 import { getDb } from '../data/local/db';
-import { CATEGORIES_SEEDED_ID } from '../config/defaultCategories';
+import { TAGS_SEEDED_ID, TAG_KINDS, type TagKind } from '../config/tags';
 import { nameKey } from './normalize';
 
 const BATCH_LIMIT = 400; // stay comfortably under Firestore's 500-write batch cap
@@ -20,6 +20,7 @@ interface LocalItem {
   quantity: string | null;
   favorite: number;
   categoryId: string | null;
+  storeId: string | null;
   checked: number;
   checkedByName: string | null;
   checkedAt: number | null;
@@ -35,9 +36,10 @@ interface LocalCatalogEntry {
   lastUsedAt: number;
   createdAt: number;
   categoryId: string | null;
+  storeId: string | null;
 }
 
-interface LocalCategory {
+interface LocalTag {
   id: string;
   name: string;
   sortOrder: number;
@@ -147,6 +149,7 @@ export async function migrateGuestDataToCloud(uid: string): Promise<MigrationRes
           quantity: item.quantity ?? null,
           favorite: !!item.favorite,
           categoryId: item.categoryId ?? null,
+          storeId: item.storeId ?? null,
           checked: !!item.checked,
           checkedBy: item.checked ? uid : null,
           checkedByName: item.checkedByName ?? null,
@@ -185,47 +188,53 @@ export async function migrateGuestDataToCloud(uid: string): Promise<MigrationRes
         lastUsedAt: entry.lastUsedAt,
         createdAt: entry.createdAt,
         categoryId: entry.categoryId ?? null,
+        storeId: entry.storeId ?? null,
       })
     );
   }
   await flush();
 
-  // The categories the migrated items point at. Any the account already has
-  // are left as they are; if it cannot be read, everything is copied, which at
-  // worst puts the guest's names back over the same ids.
-  const categories = await db.getAllAsync<LocalCategory>('SELECT * FROM categories');
-  const seededHere = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', [CATEGORIES_SEEDED_ID]);
-  const accountCategories = await getDocs(collection(firestore, 'users', uid, 'categories')).catch(
-    () => null
-  );
-  const inAccount = new Set(accountCategories?.docs.map((d) => d.id) ?? []);
-  for (const category of categories) {
-    if (inAccount.has(category.id)) continue;
-    await queue(() =>
-      batch.set(doc(firestore, 'users', uid, 'categories', category.id), {
-        name: category.name,
-        order: category.sortOrder,
-        createdAt: category.createdAt,
-      })
-    );
-  }
-  // Carried over so the defaults the guest deleted do not come back.
-  if (seededHere && !inAccount.has(CATEGORIES_SEEDED_ID)) {
-    await queue(() =>
-      batch.set(doc(firestore, 'users', uid, 'categories', CATEGORIES_SEEDED_ID), {
-        seededAt: Date.now(),
-      })
-    );
+  // The categories and shops the migrated items point at. Any the account
+  // already has are left as they are; if they cannot be read, everything is
+  // copied, which at worst puts the guest's names back over the same ids.
+  const kinds: TagKind[] = ['categories', 'stores'];
+  for (const kind of kinds) {
+    const tags = await db.getAllAsync<LocalTag>(`SELECT * FROM ${kind}`);
+    const seededHere = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', [
+      TAG_KINDS[kind].localSeededKey,
+    ]);
+    const accountTags = await getDocs(collection(firestore, 'users', uid, kind)).catch(() => null);
+    const inAccount = new Set(accountTags?.docs.map((d) => d.id) ?? []);
+    for (const tag of tags) {
+      if (inAccount.has(tag.id)) continue;
+      await queue(() =>
+        batch.set(doc(firestore, 'users', uid, kind, tag.id), {
+          name: tag.name,
+          order: tag.sortOrder,
+          createdAt: tag.createdAt,
+        })
+      );
+    }
+    // Carried over so the defaults the guest deleted do not come back.
+    if (seededHere && !inAccount.has(TAGS_SEEDED_ID)) {
+      await queue(() =>
+        batch.set(doc(firestore, 'users', uid, kind, TAGS_SEEDED_ID), { seededAt: Date.now() })
+      );
+    }
   }
   await flush();
 
   // Everything is up. Clearing the local tables is what makes the account's copy
   // the only one: from here the phone's storage starts a separate, empty life and
   // is seen again only after signing out.
-  await db.execAsync('DELETE FROM items; DELETE FROM lists; DELETE FROM catalog; DELETE FROM categories;');
+  await db.execAsync(
+    'DELETE FROM items; DELETE FROM lists; DELETE FROM catalog; DELETE FROM categories; DELETE FROM stores;'
+  );
   await db.runAsync("DELETE FROM meta WHERE key = 'defaultListId'");
-  // The next guest on this phone starts with the default categories again.
-  await db.runAsync('DELETE FROM meta WHERE key = ?', [CATEGORIES_SEEDED_ID]);
+  // The next guest on this phone starts with the default categories and shops again.
+  for (const kind of kinds) {
+    await db.runAsync('DELETE FROM meta WHERE key = ?', [TAG_KINDS[kind].localSeededKey]);
+  }
 
   return { migrated: true, defaultListId };
 }

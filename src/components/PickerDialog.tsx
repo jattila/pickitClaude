@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -6,6 +7,8 @@ export interface PickerOption {
   label: string;
   /** Secondary line — member counts, and the like. */
   hint?: string;
+  /** Drawn before the label — a shop's icon, say. */
+  leading?: ReactNode;
 }
 
 interface PickerDialogProps {
@@ -53,6 +56,7 @@ export function PickerDialog({
                 onPress={() => onSelect(option.key)}
                 accessibilityState={{ selected: option.key === selectedKey }}
               >
+                {option.leading}
                 <View style={styles.optionText}>
                   <Text style={styles.optionLabel}>{option.label}</Text>
                   {option.hint ? <Text style={styles.optionHint}>{option.hint}</Text> : null}

@@ -1,4 +1,5 @@
-import type { AddItemResult, CatalogEntry, Category, ShoppingItem, ShoppingList } from './types';
+import type { TagKind } from '../config/tags';
+import type { AddItemResult, CatalogEntry, NewItemDetails, ScopeTag, ShoppingItem, ShoppingList } from './types';
 
 /**
  * Common data-access contract implemented by both the guest (SQLite) and
@@ -34,12 +35,7 @@ export interface ListsRepository {
    * instead of silently reactivating it — the UI must ask for confirmation before
    * calling `restoreItem`.
    */
-  addItem(
-    listId: string,
-    rawName: string,
-    quantity?: string | null,
-    categoryId?: string | null
-  ): Promise<AddItemResult>;
+  addItem(listId: string, rawName: string, details?: NewItemDetails): Promise<AddItemResult>;
   renameItem(listId: string, itemId: string, newName: string): Promise<void>;
   /**
    * Free text ("2", "2 kg", "1 doboz") rather than a number — quantities are
@@ -50,6 +46,8 @@ export interface ListsRepository {
   setItemFavorite(listId: string, itemId: string, favorite: boolean): Promise<void>;
   /** Also remembered in the catalog, so the product lands in it the next time it is added. */
   setItemCategory(listId: string, itemId: string, categoryId: string | null): Promise<void>;
+  /** Remembered in the catalog the same way as the category. */
+  setItemStore(listId: string, itemId: string, storeId: string | null): Promise<void>;
   checkItem(listId: string, itemId: string, checkedByName: string | null): Promise<void>;
   restoreItem(listId: string, itemId: string): Promise<void>;
   deleteItem(listId: string, itemId: string): Promise<void>;
@@ -75,24 +73,27 @@ export interface ListsRepository {
   deleteCatalogEntry(groupId: string | null, catalogId: string): Promise<void>;
 
   /**
-   * A scope's categories (null = the caller's personal ones), sorted by their
-   * order. Live, because other members reorder and rename them.
+   * A scope's tags of one kind (null = the caller's personal ones), sorted by
+   * their order. Live, because other members reorder and rename them.
    */
-  subscribeCategories(groupId: string | null, onChange: (categories: Category[]) => void): () => void;
+  subscribeTags(kind: TagKind, groupId: string | null, onChange: (tags: ScopeTag[]) => void): () => void;
   /**
    * Writes the default set into a scope that has never had one. Online only in
    * the cloud: a write queued offline could land after someone has already
    * renamed a default, and put the old name back.
    */
-  ensureDefaultCategories(groupId: string | null): Promise<void>;
+  ensureDefaultTags(kind: TagKind, groupId: string | null): Promise<void>;
   /**
-   * Resolves as soon as the category exists on this device, without waiting for
-   * the server — the caller usually goes straight on to put an item in it.
+   * Resolves as soon as the tag exists on this device, without waiting for the
+   * server — the caller usually goes straight on to put an item in it.
    */
-  createCategory(groupId: string | null, name: string, order: number): Promise<Category>;
-  renameCategory(groupId: string | null, categoryId: string, name: string): Promise<void>;
-  /** Items in it are left alone; a category that no longer exists reads as "Egyéb". */
-  deleteCategory(groupId: string | null, categoryId: string): Promise<void>;
-  /** Writes the given orders, for the categories whose order has changed. */
-  setCategoryOrders(groupId: string | null, orders: { id: string; order: number }[]): Promise<void>;
+  createTag(kind: TagKind, groupId: string | null, name: string, order: number): Promise<ScopeTag>;
+  renameTag(kind: TagKind, groupId: string | null, tagId: string, name: string): Promise<void>;
+  /**
+   * Items in it are left alone: a category that no longer exists reads as
+   * "Egyéb", a shop that no longer exists as "anywhere".
+   */
+  deleteTag(kind: TagKind, groupId: string | null, tagId: string): Promise<void>;
+  /** Writes the given orders, for the tags whose order has changed. */
+  setTagOrders(kind: TagKind, groupId: string | null, orders: { id: string; order: number }[]): Promise<void>;
 }

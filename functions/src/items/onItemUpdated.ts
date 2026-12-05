@@ -1,6 +1,6 @@
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { catalogCollectionForList, findCatalogEntry, newCatalogRef } from './catalogPath';
+import { catalogCollectionForList, findCatalogEntry, newCatalogRef, rememberedTags } from './catalogPath';
 import { recordPendingChange } from '../digest/pendingChanges';
 
 export const onItemUpdated = onDocumentUpdated('lists/{listId}/items/{itemId}', async (event) => {
@@ -27,11 +27,13 @@ export const onItemUpdated = onDocumentUpdated('lists/{listId}/items/{itemId}', 
   await listRef.update(updates);
 
   // A rename carries the product's catalog entry across to the new name; a
-  // category picked for the item becomes the one the product is offered with
-  // next time. "No category" chosen here is deliberate, so it is remembered too.
+  // category or shop picked for the item becomes the one the product is
+  // offered with next time. "None" chosen here is deliberate, so it is
+  // remembered too.
   const renamed = before.name !== after.name;
   const recategorized = (before.categoryId ?? null) !== (after.categoryId ?? null);
-  if (renamed || recategorized) {
+  const storeChanged = (before.storeId ?? null) !== (after.storeId ?? null);
+  if (renamed || recategorized || storeChanged) {
     const listSnap = await listRef.get();
     if (listSnap.exists) {
       const catalog = catalogCollectionForList(listSnap.data()!);
@@ -41,7 +43,12 @@ export const onItemUpdated = onDocumentUpdated('lists/{listId}/items/{itemId}', 
         // Left alone if the product was taken out of the catalog: bringing it
         // back with nothing in it but a category would help no one.
         const entry = await findCatalogEntry(catalog, after.name, after.normalizedName);
-        if (entry) await entry.ref.update({ categoryId: after.categoryId ?? null });
+        if (entry) {
+          await entry.ref.update({
+            ...(recategorized ? { categoryId: after.categoryId ?? null } : {}),
+            ...(storeChanged ? { storeId: after.storeId ?? null } : {}),
+          });
+        }
       }
     }
   }
@@ -75,20 +82,20 @@ async function renameInCatalog(
   itemId: string,
   now: number
 ) {
-  const category = typeof after.categoryId === 'string' ? { categoryId: after.categoryId } : {};
+  const remembered = rememberedTags(after);
   const [oldEntry, newEntry] = await Promise.all([
     findCatalogEntry(catalog, before.name, before.normalizedName),
     findCatalogEntry(catalog, after.name, after.normalizedName),
   ]);
   if (newEntry) {
     if (oldEntry && oldEntry.id !== newEntry.id) await oldEntry.ref.delete();
-    await newEntry.ref.update({ name: after.name, lastUsedAt: now, ...category });
+    await newEntry.ref.update({ name: after.name, lastUsedAt: now, ...remembered });
   } else if (oldEntry) {
     await oldEntry.ref.update({
       name: after.name,
       normalizedName: after.normalizedName,
       lastUsedAt: now,
-      ...category,
+      ...remembered,
     });
   } else {
     await (await newCatalogRef(catalog, itemId)).set({
@@ -97,7 +104,7 @@ async function renameInCatalog(
       usageCount: 1,
       lastUsedAt: now,
       createdAt: now,
-      ...category,
+      ...remembered,
     });
   }
 }

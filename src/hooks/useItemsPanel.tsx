@@ -6,13 +6,17 @@ import { useRepository } from '../data/useRepository';
 import { useListItems } from './useListItems';
 import { useListMeta } from './useListMeta';
 import { useUserSettings } from './useUserSettings';
-import { useCategories } from './useCategories';
+import { useTags } from './useTags';
 import { useAuthStore } from '../store/authStore';
+import { useUiStore } from '../store/uiStore';
 import { nameKey, normalizeName } from '../services/normalize';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PromptDialog } from '../components/PromptDialog';
 import { PickerDialog } from '../components/PickerDialog';
 import { RecentPurchaseBanner } from '../components/RecentPurchaseBanner';
+import { StoreIcon } from '../components/StoreIcon';
+import { StoreFilterBar } from '../components/StoreFilterBar';
+import type { TagKind } from '../config/tags';
 import type { CatalogEntry, ShoppingItem } from '../data/types';
 import type { CatalogMatch } from '../components/ItemNameInput';
 
@@ -24,11 +28,56 @@ export interface ItemSection {
   data: ShoppingItem[];
 }
 
-/** Who the category picker is choosing for: an item on the list, or the next one to be added. */
-type CategoryTarget = { kind: 'item'; item: ShoppingItem } | { kind: 'input' };
+/** Who a picker is choosing for: an item on the list, or the next one to be added. */
+type PickerTarget = { kind: 'item'; item: ShoppingItem } | { kind: 'input' };
 
-const NO_CATEGORY = '__none';
-const NEW_CATEGORY = '__new';
+/** The category or shop picker, open for one target. */
+interface TagPicker {
+  tagKind: TagKind;
+  target: PickerTarget;
+}
+
+const NO_TAG = '__none';
+const NEW_TAG = '__new';
+
+const PICKER_TEXTS: Record<
+  TagKind,
+  {
+    title: string;
+    none: string;
+    noneHint?: string;
+    create: string;
+    newTitle: string;
+    placeholder: string;
+    failed: string;
+  }
+> = {
+  categories: {
+    title: 'Kategória',
+    none: 'Kategória nélkül',
+    create: '+ Új kategória…',
+    newTitle: 'Új kategória',
+    placeholder: 'pl. Bio bolt, Gyógyszer',
+    failed: 'Nem sikerült a kategóriát beállítani',
+  },
+  stores: {
+    title: 'Bolt',
+    none: 'Bolt nélkül',
+    noneHint: 'Bárhol megvehető',
+    create: '+ Új bolt…',
+    newTitle: 'Új bolt',
+    placeholder: 'pl. Príma, piac',
+    failed: 'Nem sikerült a boltot beállítani',
+  },
+};
+
+/** What was picked beside the input for the item being added. */
+interface Picked {
+  categoryId: string | null;
+  storeId: string | null;
+}
+
+const NOTHING_PICKED: Picked = { categoryId: null, storeId: null };
 
 const NO_CATALOG_MATCH: CatalogMatch = { exact: null, similar: null };
 
@@ -40,7 +89,7 @@ const NO_CATALOG_MATCH: CatalogMatch = { exact: null, similar: null };
 interface SimilarPrompt {
   name: string;
   quantity: string | null;
-  pickedCategoryId: string | null;
+  picked: Picked;
   match: { kind: 'item'; item: ShoppingItem } | { kind: 'catalog'; entry: CatalogEntry };
 }
 
@@ -51,7 +100,7 @@ interface SimilarPrompt {
 interface RestorePrompt {
   item: ShoppingItem;
   quantity: string | null;
-  pickedCategoryId: string | null;
+  picked: Picked;
 }
 
 /**
@@ -72,6 +121,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     setItemQuantity,
     setItemFavorite,
     setItemCategory,
+    setItemStore,
     checkItem,
     restoreItem,
     deleteItem,
@@ -80,14 +130,15 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
   const list = useListMeta(listId);
   const settings = useUserSettings();
   const myUid = useAuthStore((state) => state.user?.uid);
-  // A list's categories are its scope's: the group's when shared, the owner's
-  // otherwise. Held back until the list says which, so the personal set does
-  // not flash up on a shared list first.
-  const {
-    categories,
-    byId: categoriesById,
-    createCategory,
-  } = useCategories(list?.groupId ?? null, !listId || !!list);
+  // A list's categories and shops are its scope's: the group's when shared,
+  // the owner's otherwise. Held back until the list says which, so the
+  // personal set does not flash up on a shared list first.
+  const scopeKnown = !listId || !!list;
+  const categoryTags = useTags('categories', list?.groupId ?? null, scopeKnown);
+  const storeTags = useTags('stores', list?.groupId ?? null, scopeKnown);
+  const tagsOf = { categories: categoryTags, stores: storeTags };
+  const { tags: categories, byId: categoriesById } = categoryTags;
+  const { tags: stores, byId: storesById } = storeTags;
 
   const [pendingRestoreConfirm, setPendingRestoreConfirm] = useState<RestorePrompt | null>(null);
   const [renamingItem, setRenamingItem] = useState<ShoppingItem | null>(null);
@@ -100,59 +151,67 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
   const [scrollTargetKey, setScrollTargetKey] = useState<string | null>(null);
   const [similarPrompt, setSimilarPrompt] = useState<SimilarPrompt | null>(null);
   const [dismissedRecentIds, setDismissedRecentIds] = useState<Set<string>>(new Set());
-  const [categoryTarget, setCategoryTarget] = useState<CategoryTarget | null>(null);
-  const [newCategoryTarget, setNewCategoryTarget] = useState<CategoryTarget | null>(null);
+  const [tagPicker, setTagPicker] = useState<TagPicker | null>(null);
+  const [newTagPicker, setNewTagPicker] = useState<TagPicker | null>(null);
   // Picked beside the input for the next item; cleared once it is added.
   const [inputCategoryId, setInputCategoryId] = useState<string | null>(null);
+  const [inputStoreId, setInputStoreId] = useState<string | null>(null);
+  const storeFilters = useUiStore((state) => state.storeFilters);
+  const setStoreFilter = useUiStore((state) => state.setStoreFilter);
 
   const scrollViewRef = useRef<ScrollView>(null);
 
   /** A remembered category, unless it has been deleted since. */
-  const stillExists = (categoryId: string | null | undefined) =>
+  const categoryExists = (categoryId: string | null | undefined) =>
     categoryId && categoriesById.has(categoryId) ? categoryId : null;
+  /** Likewise a shop. */
+  const storeExists = (storeId: string | null | undefined) =>
+    storeId && storesById.has(storeId) ? storeId : null;
 
-  /**
-   * Puts a bought item back with what was typed alongside its name. Nothing
-   * typed keeps the amount and section it had: restoring alone never clears
-   * them.
-   */
-  const restoreWith = ({ item, quantity, pickedCategoryId }: RestorePrompt) => {
-    restoreItem(item.id).catch(() => undefined);
-    if (quantity && quantity !== item.quantity) {
-      setItemQuantity(item.id, quantity).catch(() => undefined);
+  /** Moves an item into what was picked beside the input, where that differs. */
+  const applyPicked = (item: ShoppingItem, picked: Picked) => {
+    if (picked.categoryId && picked.categoryId !== item.categoryId) {
+      setItemCategory(item.id, picked.categoryId).catch(() => undefined);
     }
-    if (pickedCategoryId && pickedCategoryId !== item.categoryId) {
-      setItemCategory(item.id, pickedCategoryId).catch(() => undefined);
+    if (picked.storeId && picked.storeId !== item.storeId) {
+      setItemStore(item.id, picked.storeId).catch(() => undefined);
     }
   };
 
   /**
-   * Re-adding an item already on the list is how you'd naturally correct its
-   * amount or its section, so honour what was given alongside it. Only a
-   * category picked here, though: the remembered one is the same suggestion
-   * the item may have been moved away from.
+   * Puts a bought item back with what was typed alongside its name. Nothing
+   * typed keeps the amount, section and shop it had: restoring alone never
+   * clears them.
    */
-  const addToExisting = async (
-    item: ShoppingItem,
-    quantity: string | null,
-    pickedCategoryId: string | null
-  ) => {
+  const restoreWith = ({ item, quantity, picked }: RestorePrompt) => {
+    restoreItem(item.id).catch(() => undefined);
+    if (quantity && quantity !== item.quantity) {
+      setItemQuantity(item.id, quantity).catch(() => undefined);
+    }
+    applyPicked(item, picked);
+  };
+
+  /**
+   * Re-adding an item already on the list is how you'd naturally correct its
+   * amount, its section or its shop, so honour what was given alongside it.
+   * Only what was picked here, though: the remembered ones are the same
+   * suggestions the item may have been moved away from.
+   */
+  const addToExisting = async (item: ShoppingItem, quantity: string | null, picked: Picked) => {
     if (item.checked) {
-      setPendingRestoreConfirm({ item, quantity, pickedCategoryId });
+      setPendingRestoreConfirm({ item, quantity, picked });
       return;
     }
     setScrollTargetKey(nameKey(item.name));
     try {
-      if (pickedCategoryId && pickedCategoryId !== item.categoryId) {
-        setItemCategory(item.id, pickedCategoryId).catch(() => undefined);
-      }
+      applyPicked(item, picked);
       if (quantity) await setItemQuantity(item.id, quantity);
     } catch (e: any) {
       Alert.alert('Nem sikerült hozzáadni', e?.message ?? 'Ismeretlen hiba történt.');
     }
   };
 
-  const addNew = async (name: string, quantity: string | null, categoryId: string | null) => {
+  const addNew = async (name: string, quantity: string | null, tags: Picked) => {
     setScrollTargetKey(nameKey(name));
     try {
       const targetId = listId ?? (ensureListId ? await ensureListId() : null);
@@ -160,12 +219,12 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
         setScrollTargetKey(null);
         return;
       }
-      const { wasAlreadyChecked, item } = await repo.addItem(targetId, name, quantity, categoryId);
+      const { wasAlreadyChecked, item } = await repo.addItem(targetId, name, { quantity, ...tags });
       if (wasAlreadyChecked) {
         setScrollTargetKey(null);
-        // `categoryId` here may be only the remembered one, which is not
-        // applied to an item already on the list (see addToExisting).
-        setPendingRestoreConfirm({ item, quantity, pickedCategoryId: null });
+        // `tags` here may be only the remembered ones, which are not applied
+        // to an item already on the list (see addToExisting).
+        setPendingRestoreConfirm({ item, quantity, picked: NOTHING_PICKED });
       }
     } catch (e: any) {
       // Fires from a Pressable's onPress, so an uncaught rejection here would
@@ -178,16 +237,20 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
 
   /**
    * `catalog` is what the scope's catalog knows of the name: the product
-   * itself, or one spelled differently only in its accents. A category picked
-   * beside the input wins over the one the catalog remembers.
+   * itself, or one spelled differently only in its accents. A category or
+   * shop picked beside the input wins over the one the catalog remembers.
    */
   const handleAdd = async (
     name: string,
     quantity: string | null = null,
     catalog: CatalogMatch = NO_CATALOG_MATCH
   ) => {
-    const pickedCategoryId = stillExists(inputCategoryId);
+    const picked: Picked = {
+      categoryId: categoryExists(inputCategoryId),
+      storeId: storeExists(inputStoreId),
+    };
     setInputCategoryId(null);
+    setInputStoreId(null);
 
     // Screened against the items on screen before anything is written. This
     // is the real "don't re-add / don't silently un-check" guard: it comes
@@ -197,7 +260,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     const key = nameKey(name);
     const same = onList.find((item) => nameKey(item.name) === key);
     if (same) {
-      await addToExisting(same, quantity, pickedCategoryId);
+      await addToExisting(same, quantity, picked);
       return;
     }
 
@@ -213,12 +276,15 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
           ? { kind: 'catalog', entry: catalog.similar }
           : null;
       if (match) {
-        setSimilarPrompt({ name, quantity, pickedCategoryId, match });
+        setSimilarPrompt({ name, quantity, picked, match });
         return;
       }
     }
 
-    await addNew(name, quantity, pickedCategoryId ?? stillExists(catalog.exact?.categoryId));
+    await addNew(name, quantity, {
+      categoryId: picked.categoryId ?? categoryExists(catalog.exact?.categoryId),
+      storeId: picked.storeId ?? storeExists(catalog.exact?.storeId),
+    });
   };
 
   // A bought item answered "the same" is put straight back, rather than
@@ -228,20 +294,23 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     const prompt = similarPrompt;
     setSimilarPrompt(null);
     if (!prompt) return;
-    const { match, quantity, pickedCategoryId } = prompt;
+    const { match, quantity, picked } = prompt;
     if (match.kind === 'item') {
-      if (match.item.checked) restoreWith({ item: match.item, quantity, pickedCategoryId });
-      else addToExisting(match.item, quantity, pickedCategoryId);
+      if (match.item.checked) restoreWith({ item: match.item, quantity, picked });
+      else addToExisting(match.item, quantity, picked);
       return;
     }
-    // The catalog's spelling, with the section it remembers for it.
-    addNew(match.entry.name, quantity, pickedCategoryId ?? stillExists(match.entry.categoryId));
+    // The catalog's spelling, with the section and shop it remembers for it.
+    addNew(match.entry.name, quantity, {
+      categoryId: picked.categoryId ?? categoryExists(match.entry.categoryId),
+      storeId: picked.storeId ?? storeExists(match.entry.storeId),
+    });
   };
 
   const addSimilarSeparately = () => {
     const prompt = similarPrompt;
     setSimilarPrompt(null);
-    if (prompt) addNew(prompt.name, prompt.quantity, prompt.pickedCategoryId);
+    if (prompt) addNew(prompt.name, prompt.quantity, prompt.picked);
   };
 
   const similarMessage = (() => {
@@ -256,10 +325,17 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     return `„${item.name}” már megvéve${by}. A beírt „${name}” ugyanaz? Ha igen, visszateszem a listára.`;
   })();
 
+  // The shop the list is narrowed down to, while it still exists. Items with
+  // no shop, or one since deleted, can be bought anywhere, so they stay.
+  const storeFilter = listId ? storeExists(storeFilters[listId]) : null;
+  const shownActiveItems = storeFilter
+    ? activeItems.filter((item) => !storeExists(item.storeId) || item.storeId === storeFilter)
+    : activeItems;
+
   // The row to scroll to, once the item with that name is on screen.
   const scrollTargetId = scrollTargetKey
-    ? ([...activeItems, ...checkedItems].find((item) => nameKey(item.name) === scrollTargetKey)?.id ??
-      null)
+    ? ([...shownActiveItems, ...checkedItems].find((item) => nameKey(item.name) === scrollTargetKey)
+        ?.id ?? null)
     : null;
 
   const handleTargetLayout = (event: LayoutChangeEvent) => {
@@ -271,46 +347,65 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
   // The active items are grouped by category, in the order the shop is walked,
   // with anything uncategorised last. Until something on the list has a
   // category there is nothing to group, and the list stays one block without
-  // headings, as it always was. The bought items stay one block either way:
-  // by then the walk is over.
+  // headings, as it always was. The bought items stay one block either way,
+  // and unfiltered: by then the walk is over.
   const sections: ItemSection[] = (() => {
     const result: ItemSection[] = [];
     const known = (item: ShoppingItem) => !!item.categoryId && categoriesById.has(item.categoryId);
+    // Decided on the whole list, so picking a shop does not make the headings
+    // come and go.
     if (!activeItems.some(known)) {
-      result.push({ key: 'active', title: null, kind: 'active', data: activeItems });
+      result.push({ key: 'active', title: null, kind: 'active', data: shownActiveItems });
     } else {
       for (const category of categories) {
-        const data = activeItems.filter((item) => item.categoryId === category.id);
+        const data = shownActiveItems.filter((item) => item.categoryId === category.id);
         result.push({ key: `category:${category.id}`, title: category.name, kind: 'category', data });
       }
       result.push({
         key: 'category:none',
         title: 'Egyéb',
         kind: 'category',
-        data: activeItems.filter((item) => !known(item)),
+        data: shownActiveItems.filter((item) => !known(item)),
       });
     }
     result.push({ key: 'checked', title: 'Megvéve', kind: 'checked', data: checkedItems });
     return result.filter((section) => section.data.length > 0);
   })();
 
-  const applyCategory = (target: CategoryTarget, categoryId: string | null) => {
+  const applyTag = ({ tagKind, target }: TagPicker, tagId: string | null) => {
     if (target.kind === 'input') {
-      setInputCategoryId(categoryId);
+      if (tagKind === 'categories') setInputCategoryId(tagId);
+      else setInputStoreId(tagId);
       return;
     }
-    if (categoryId === (target.item.categoryId ?? null)) return;
-    setItemCategory(target.item.id, categoryId).catch((e: any) =>
-      Alert.alert('Nem sikerült a kategóriát beállítani', e?.message ?? 'Ismeretlen hiba történt.')
+    const current = tagKind === 'categories' ? target.item.categoryId : target.item.storeId;
+    if (tagId === (current ?? null)) return;
+    const write = tagKind === 'categories' ? setItemCategory : setItemStore;
+    write(target.item.id, tagId).catch((e: any) =>
+      Alert.alert(PICKER_TEXTS[tagKind].failed, e?.message ?? 'Ismeretlen hiba történt.')
     );
   };
 
   const pickerSelectedKey = (() => {
-    if (!categoryTarget) return null;
+    if (!tagPicker) return null;
+    const { tagKind, target } = tagPicker;
     const current =
-      categoryTarget.kind === 'item' ? categoryTarget.item.categoryId : inputCategoryId;
-    return current && categoriesById.has(current) ? current : NO_CATEGORY;
+      tagKind === 'categories'
+        ? target.kind === 'item'
+          ? target.item.categoryId
+          : inputCategoryId
+        : target.kind === 'item'
+          ? target.item.storeId
+          : inputStoreId;
+    return current && tagsOf[tagKind].byId.has(current) ? current : NO_TAG;
   })();
+
+  // The dialogs fade out after closing, so they keep showing the kind they
+  // were opened for rather than flipping to another as they go.
+  const lastPickerKind = useRef<TagKind>('categories');
+  const pickerKind = tagPicker?.tagKind ?? newTagPicker?.tagKind ?? lastPickerKind.current;
+  lastPickerKind.current = pickerKind;
+  const pickerTexts = PICKER_TEXTS[pickerKind];
 
   const toggleFavorite = (item: ShoppingItem) => {
     setItemFavorite(item.id, !item.favorite).catch(() => undefined);
@@ -319,37 +414,43 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
   const dialogs = (
     <>
       <PickerDialog
-        visible={!!categoryTarget}
-        title="Kategória"
-        message={categoryTarget?.kind === 'item' ? categoryTarget.item.name : undefined}
+        visible={!!tagPicker}
+        title={pickerTexts.title}
+        message={tagPicker?.target.kind === 'item' ? tagPicker.target.item.name : undefined}
         options={[
-          ...categories.map((category) => ({ key: category.id, label: category.name })),
-          { key: NO_CATEGORY, label: 'Kategória nélkül' },
-          { key: NEW_CATEGORY, label: '+ Új kategória…' },
+          ...tagsOf[pickerKind].tags.map((tag) => ({
+            key: tag.id,
+            label: tag.name,
+            leading: pickerKind === 'stores' ? <StoreIcon store={tag} size={24} /> : undefined,
+          })),
+          { key: NO_TAG, label: pickerTexts.none, hint: pickerTexts.noneHint },
+          { key: NEW_TAG, label: pickerTexts.create },
         ]}
         selectedKey={pickerSelectedKey}
-        onCancel={() => setCategoryTarget(null)}
+        onCancel={() => setTagPicker(null)}
         onSelect={(key) => {
-          const target = categoryTarget;
-          setCategoryTarget(null);
-          if (!target) return;
-          if (key === NEW_CATEGORY) setNewCategoryTarget(target);
-          else applyCategory(target, key === NO_CATEGORY ? null : key);
+          const picker = tagPicker;
+          setTagPicker(null);
+          if (!picker) return;
+          if (key === NEW_TAG) setNewTagPicker(picker);
+          else applyTag(picker, key === NO_TAG ? null : key);
         }}
       />
 
       <PromptDialog
-        visible={!!newCategoryTarget}
-        title="Új kategória"
-        placeholder="pl. Bio bolt, Gyógyszer"
+        visible={!!newTagPicker}
+        title={pickerTexts.newTitle}
+        placeholder={pickerTexts.placeholder}
         confirmLabel="Létrehozás"
         capitalize
-        onCancel={() => setNewCategoryTarget(null)}
+        onCancel={() => setNewTagPicker(null)}
         onConfirm={async (name) => {
-          const target = newCategoryTarget;
-          const created = await createCategory(name);
-          if (target) applyCategory(target, created.id);
-          setNewCategoryTarget(null);
+          const picker = newTagPicker;
+          if (picker) {
+            const created = await tagsOf[picker.tagKind].createTag(name);
+            applyTag(picker, created.id);
+          }
+          setNewTagPicker(null);
         }}
       />
 
@@ -484,19 +585,52 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     </>
   );
 
+  // The shops with something left to buy, and the one picked even once it
+  // has nothing left, so it does not vanish from under the finger. No bar at
+  // all while nothing on the list has a shop.
+  const storeFilterOptions = stores
+    .map((store) => ({ store, count: activeItems.filter((item) => item.storeId === store.id).length }))
+    .filter(({ store, count }) => count > 0 || store.id === storeFilter);
+  const storeFilterBar =
+    listId && storeFilterOptions.length > 0 ? (
+      <StoreFilterBar
+        options={storeFilterOptions}
+        allCount={activeItems.length}
+        selectedId={storeFilter}
+        onSelect={(storeId) => {
+          // A pending scroll would otherwise fire whenever its row turns up.
+          setScrollTargetKey(null);
+          setStoreFilter(listId, storeId);
+        }}
+      />
+    ) : null;
+
+  // The picker is a dialog over the keyboard otherwise, and its last options
+  // would sit underneath it.
+  const openInputPicker = (tagKind: TagKind) => {
+    Keyboard.dismiss();
+    setTagPicker({ tagKind, target: { kind: 'input' } });
+  };
+
   return {
     scrollViewRef,
     sections,
     categoriesById,
-    requestItemCategory: (item: ShoppingItem) => setCategoryTarget({ kind: 'item', item }),
+    storesById,
+    /** The shop an item is to be bought at, if it still exists. */
+    storeOf: (item: ShoppingItem) => (item.storeId ? (storesById.get(item.storeId) ?? null) : null),
+    storeFilterBar,
+    storeFilterActive: storeFilter !== null,
+    requestItemCategory: (item: ShoppingItem) =>
+      setTagPicker({ tagKind: 'categories', target: { kind: 'item', item } }),
+    requestItemStore: (item: ShoppingItem) =>
+      setTagPicker({ tagKind: 'stores', target: { kind: 'item', item } }),
     inputCategory: inputCategoryId ? (categoriesById.get(inputCategoryId) ?? null) : null,
-    openInputCategoryPicker: () => {
-      // The picker is a dialog over the keyboard otherwise, and its last
-      // options would sit underneath it.
-      Keyboard.dismiss();
-      setCategoryTarget({ kind: 'input' });
-    },
+    openInputCategoryPicker: () => openInputPicker('categories'),
     clearInputCategory: () => setInputCategoryId(null),
+    inputStore: inputStoreId ? (storesById.get(inputStoreId) ?? null) : null,
+    openInputStorePicker: () => openInputPicker('stores'),
+    clearInputStore: () => setInputStoreId(null),
     scrollTargetId,
     handleTargetLayout,
     handleAdd,

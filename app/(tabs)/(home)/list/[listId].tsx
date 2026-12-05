@@ -37,6 +37,14 @@ export default function ListDetailScreen() {
     inputCategory,
     openInputCategoryPicker,
     clearInputCategory,
+    storesById,
+    storeOf,
+    storeFilterBar,
+    storeFilterActive,
+    requestItemStore,
+    inputStore,
+    openInputStorePicker,
+    clearInputStore,
     scrollTargetId,
     handleTargetLayout,
     handleAdd,
@@ -85,10 +93,14 @@ export default function ListDetailScreen() {
 
       {recentPurchaseBanners}
 
+      {storeFilterBar}
+
       <ScrollView ref={scrollViewRef} style={styles.scrollArea} contentContainerStyle={styles.scrollContent}>
         {sections.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>Még nincs tétel ezen a listán.</Text>
+            <Text style={styles.emptyText}>
+              {storeFilterActive ? 'Ebben a boltban nincs több teendő.' : 'Még nincs tétel ezen a listán.'}
+            </Text>
           </View>
         ) : (
           sections.map((section) => (
@@ -113,6 +125,8 @@ export default function ListDetailScreen() {
                     onRenameRequest={() => setRenamingItem(item)}
                     onQuantityRequest={() => setQuantityItem(item)}
                     onCategoryRequest={() => requestItemCategory(item)}
+                    store={storeOf(item)}
+                    onStoreRequest={() => requestItemStore(item)}
                     onToggleFavorite={() => toggleFavorite(item)}
                     onDeleteRequest={() => setDeletingItem(item)}
                   />
@@ -133,6 +147,10 @@ export default function ListDetailScreen() {
           category={inputCategory}
           onCategoryPress={openInputCategoryPicker}
           onCategoryClear={clearInputCategory}
+          storesById={storesById}
+          store={inputStore}
+          onStorePress={openInputStorePicker}
+          onStoreClear={clearInputStore}
         />
       </View>
 

@@ -19,9 +19,16 @@ import { firestore, auth } from '../../services/firebase';
 import { watchDoc, watchQuery } from '../../services/firestoreWatch';
 import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
-import { CATEGORIES_SEEDED_ID, defaultCategories } from '../../config/defaultCategories';
-import { sortCategories } from '../../utils/sortCategories';
-import type { AddItemResult, CatalogEntry, Category, ShoppingItem, ShoppingList } from '../types';
+import { TAGS_SEEDED_ID, TAG_KINDS, type TagKind } from '../../config/tags';
+import { sortTags } from '../../utils/sortTags';
+import type {
+  AddItemResult,
+  CatalogEntry,
+  NewItemDetails,
+  ScopeTag,
+  ShoppingItem,
+  ShoppingList,
+} from '../types';
 
 function requireUid(): string {
   const uid = auth.currentUser?.uid;
@@ -50,6 +57,7 @@ function toShoppingItem(listId: string, snap: QueryDocumentSnapshot<DocumentData
     quantity: data.quantity ?? null,
     favorite: data.favorite === true,
     categoryId: data.categoryId ?? null,
+    storeId: data.storeId ?? null,
     checked: !!data.checked,
     checkedBy: data.checkedBy ?? null,
     checkedByName: data.checkedByName ?? null,
@@ -59,7 +67,7 @@ function toShoppingItem(listId: string, snap: QueryDocumentSnapshot<DocumentData
   };
 }
 
-function toCategory(snap: QueryDocumentSnapshot<DocumentData>): Category {
+function toTag(snap: QueryDocumentSnapshot<DocumentData>): ScopeTag {
   const data = snap.data();
   return { id: snap.id, name: data.name, order: data.order ?? 0, createdAt: data.createdAt ?? 0 };
 }
@@ -69,7 +77,7 @@ function toCategory(snap: QueryDocumentSnapshot<DocumentData>): Category {
  *
  * Firestore applies a write to this device at once and the listeners see it
  * straight away, but the promise only settles when the server answers — which
- * offline is never. Category edits are made from dialogs that wait on them, so
+ * offline is never. Tag edits are made from dialogs that wait on them, so
  * waiting for the server would leave them hanging with no connection.
  */
 function writeLocally(write: Promise<unknown>, what: string): void {
@@ -234,12 +242,10 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     return watchQuery(q, (snap) => snap.docs.map((d) => toShoppingItem(listId, d)), onChange, []);
   }
 
-  async addItem(
-    listId: string,
-    rawName: string,
-    quantity: string | null = null,
-    categoryId: string | null = null
-  ): Promise<AddItemResult> {
+  async addItem(listId: string, rawName: string, details: NewItemDetails = {}): Promise<AddItemResult> {
+    const quantity = details.quantity ?? null;
+    const categoryId = details.categoryId ?? null;
+    const storeId = details.storeId ?? null;
     const trimmed = toDisplayName(rawName);
     const { normalizedName, id: slugId } = toItemId(trimmed);
     const now = Date.now();
@@ -298,6 +304,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
       quantity,
       favorite: false,
       categoryId,
+      storeId,
       checked: false,
       checkedBy: null,
       checkedByName: null,
@@ -317,6 +324,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
       quantity,
       favorite: false,
       categoryId,
+      storeId,
       checked: false,
       checkedBy: null,
       checkedByName: null,
@@ -368,6 +376,14 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     // which scope's catalog the list feeds.
     await updateDoc(doc(firestore, 'lists', listId, 'items', itemId), {
       categoryId,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async setItemStore(listId: string, itemId: string, storeId: string | null): Promise<void> {
+    // Remembered in the catalog by the onItemUpdated trigger, like the category.
+    await updateDoc(doc(firestore, 'lists', listId, 'items', itemId), {
+      storeId,
       updatedAt: Date.now(),
     });
   }
@@ -435,6 +451,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
         lastUsedAt: data.lastUsedAt,
         createdAt: data.createdAt,
         categoryId: data.categoryId ?? null,
+        storeId: data.storeId ?? null,
       } as CatalogEntry;
     });
   }
@@ -460,28 +477,27 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     await deleteDoc(doc(this.catalogCollectionForScope(groupId), catalogId));
   }
 
-  private categoriesCollection(groupId: string | null) {
+  private tagsCollection(kind: TagKind, groupId: string | null) {
     return groupId
-      ? collection(firestore, 'groups', groupId, 'categories')
-      : collection(firestore, 'users', requireUid(), 'categories');
+      ? collection(firestore, 'groups', groupId, kind)
+      : collection(firestore, 'users', requireUid(), kind);
   }
 
-  subscribeCategories(groupId: string | null, onChange: (categories: Category[]) => void): () => void {
+  subscribeTags(kind: TagKind, groupId: string | null, onChange: (tags: ScopeTag[]) => void): () => void {
     return watchQuery(
-      this.categoriesCollection(groupId),
-      (snap) =>
-        sortCategories(snap.docs.filter((d) => d.id !== CATEGORIES_SEEDED_ID).map((d) => toCategory(d))),
+      this.tagsCollection(kind, groupId),
+      (snap) => sortTags(snap.docs.filter((d) => d.id !== TAGS_SEEDED_ID).map((d) => toTag(d))),
       onChange,
       []
     );
   }
 
-  ensureDefaultCategories(groupId: string | null): Promise<void> {
-    const scopeKey = groupId ?? `user:${requireUid()}`;
+  ensureDefaultTags(kind: TagKind, groupId: string | null): Promise<void> {
+    const scopeKey = `${kind}:${groupId ?? `user:${requireUid()}`}`;
     if (seededScopes.has(scopeKey)) return Promise.resolve();
     let pending = seedingScopes.get(scopeKey);
     if (!pending) {
-      pending = this.seedDefaultCategories(groupId, scopeKey).finally(() => {
+      pending = this.seedDefaultTags(kind, groupId, scopeKey).finally(() => {
         seedingScopes.delete(scopeKey);
       });
       seedingScopes.set(scopeKey, pending);
@@ -489,13 +505,13 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     return pending;
   }
 
-  private async seedDefaultCategories(groupId: string | null, scopeKey: string): Promise<void> {
-    const coll = this.categoriesCollection(groupId);
-    const markerRef = doc(coll, CATEGORIES_SEEDED_ID);
+  private async seedDefaultTags(kind: TagKind, groupId: string | null, scopeKey: string): Promise<void> {
+    const coll = this.tagsCollection(kind, groupId);
+    const markerRef = doc(coll, TAGS_SEEDED_ID);
     // From the server, never the cache: an empty cache says nothing about
     // whether the defaults were written, and writing them again over a set
     // someone has since edited would undo their edits. Offline this throws,
-    // and the next screen that needs categories tries again.
+    // and the next screen that needs them tries again.
     const marker = await getDocFromServer(markerRef).catch(() => null);
     if (!marker) return;
     if (marker.exists()) {
@@ -504,54 +520,58 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     }
     const now = Date.now();
     const batch = writeBatch(firestore);
-    for (const category of defaultCategories()) {
-      batch.set(doc(coll, category.id), { name: category.name, order: category.order, createdAt: now });
+    for (const tag of TAG_KINDS[kind].defaults()) {
+      batch.set(doc(coll, tag.id), { name: tag.name, order: tag.order, createdAt: now });
     }
     batch.set(markerRef, { seededAt: now });
     await batch.commit();
     seededScopes.add(scopeKey);
   }
 
-  async createCategory(groupId: string | null, name: string, order: number): Promise<Category> {
+  async createTag(kind: TagKind, groupId: string | null, name: string, order: number): Promise<ScopeTag> {
     const trimmed = name.trim();
     const { normalizedName, id: baseId } = toItemId(trimmed);
-    const coll = this.categoriesCollection(groupId);
-    // The categories are being watched, so this is normally answered from the
-    // cache even offline; if it cannot be answered, assume the slug is free.
+    const coll = this.tagsCollection(kind, groupId);
+    // The tags are being watched, so this is normally answered from the cache
+    // even offline; if it cannot be answered, assume the slug is free.
     const existing = await getDoc(doc(coll, baseId)).catch(() => null);
     let id = baseId;
     if (existing?.exists()) {
       if (normalizeName((existing.data() as DocumentData).name ?? '') === normalizedName) {
-        throw new Error('Már van ilyen nevű kategória.');
+        throw new Error(TAG_KINDS[kind].duplicateName);
       }
-      // Taken by a category since renamed to something else.
+      // Taken by a tag since renamed to something else.
       id = `${baseId}-${Date.now().toString(36)}`;
     }
-    const category: Category = { id, name: trimmed, order, createdAt: Date.now() };
+    const tag: ScopeTag = { id, name: trimmed, order, createdAt: Date.now() };
     writeLocally(
-      setDoc(doc(coll, id), { name: category.name, order: category.order, createdAt: category.createdAt }),
-      'create category'
+      setDoc(doc(coll, id), { name: tag.name, order: tag.order, createdAt: tag.createdAt }),
+      `create ${kind}`
     );
-    return category;
+    return tag;
   }
 
-  async renameCategory(groupId: string | null, categoryId: string, name: string): Promise<void> {
+  async renameTag(kind: TagKind, groupId: string | null, tagId: string, name: string): Promise<void> {
     writeLocally(
-      updateDoc(doc(this.categoriesCollection(groupId), categoryId), { name: name.trim() }),
-      'rename category'
+      updateDoc(doc(this.tagsCollection(kind, groupId), tagId), { name: name.trim() }),
+      `rename ${kind}`
     );
   }
 
-  async deleteCategory(groupId: string | null, categoryId: string): Promise<void> {
-    writeLocally(deleteDoc(doc(this.categoriesCollection(groupId), categoryId)), 'delete category');
+  async deleteTag(kind: TagKind, groupId: string | null, tagId: string): Promise<void> {
+    writeLocally(deleteDoc(doc(this.tagsCollection(kind, groupId), tagId)), `delete ${kind}`);
   }
 
-  async setCategoryOrders(groupId: string | null, orders: { id: string; order: number }[]): Promise<void> {
+  async setTagOrders(
+    kind: TagKind,
+    groupId: string | null,
+    orders: { id: string; order: number }[]
+  ): Promise<void> {
     if (orders.length === 0) return;
-    const coll = this.categoriesCollection(groupId);
+    const coll = this.tagsCollection(kind, groupId);
     const batch = writeBatch(firestore);
     for (const { id, order } of orders) batch.update(doc(coll, id), { order });
-    writeLocally(batch.commit(), 'reorder categories');
+    writeLocally(batch.commit(), `reorder ${kind}`);
   }
 }
 

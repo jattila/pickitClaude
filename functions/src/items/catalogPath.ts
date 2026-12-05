@@ -37,6 +37,21 @@ export async function findCatalogEntry(
 }
 
 /**
+ * The category and shop an item carries, for its product's catalog entry to
+ * remember. Only those it has: adding a product without picking one is not a
+ * statement that it has none.
+ */
+export function rememberedTags(item: FirebaseFirestore.DocumentData): {
+  categoryId?: string;
+  storeId?: string;
+} {
+  return {
+    ...(typeof item.categoryId === 'string' ? { categoryId: item.categoryId } : {}),
+    ...(typeof item.storeId === 'string' ? { storeId: item.storeId } : {}),
+  };
+}
+
+/**
  * Where a new entry goes: the item's own id while the catalog has nothing
  * there, so an entry and its item usually share one, otherwise a generated id.
  */

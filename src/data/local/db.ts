@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS items (
   quantity TEXT,
   favorite INTEGER NOT NULL DEFAULT 0,
   categoryId TEXT,
+  storeId TEXT,
   checked INTEGER NOT NULL DEFAULT 0,
   checkedByName TEXT,
   checkedAt INTEGER,
@@ -35,10 +36,18 @@ CREATE TABLE IF NOT EXISTS catalog (
   usageCount INTEGER NOT NULL DEFAULT 0,
   lastUsedAt INTEGER NOT NULL,
   createdAt INTEGER NOT NULL,
-  categoryId TEXT
+  categoryId TEXT,
+  storeId TEXT
 );
 
 CREATE TABLE IF NOT EXISTS categories (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  sortOrder INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stores (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
   sortOrder INTEGER NOT NULL,
@@ -61,6 +70,8 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'items', column: 'favorite', definition: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'items', column: 'categoryId', definition: 'TEXT' },
   { table: 'catalog', column: 'categoryId', definition: 'TEXT' },
+  { table: 'items', column: 'storeId', definition: 'TEXT' },
+  { table: 'catalog', column: 'storeId', definition: 'TEXT' },
 ];
 
 async function applyColumnMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
