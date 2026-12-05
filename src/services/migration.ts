@@ -1,6 +1,8 @@
-import { doc, writeBatch } from '@react-native-firebase/firestore';
+import { collection, doc, getDocs, writeBatch } from '@react-native-firebase/firestore';
 import { firestore } from './firebase';
 import { getDb } from '../data/local/db';
+import { CATEGORIES_SEEDED_ID } from '../config/defaultCategories';
+import { nameKey } from './normalize';
 
 const BATCH_LIMIT = 400; // stay comfortably under Firestore's 500-write batch cap
 
@@ -17,6 +19,7 @@ interface LocalItem {
   normalizedName: string;
   quantity: string | null;
   favorite: number;
+  categoryId: string | null;
   checked: number;
   checkedByName: string | null;
   checkedAt: number | null;
@@ -30,6 +33,14 @@ interface LocalCatalogEntry {
   normalizedName: string;
   usageCount: number;
   lastUsedAt: number;
+  createdAt: number;
+  categoryId: string | null;
+}
+
+interface LocalCategory {
+  id: string;
+  name: string;
+  sortOrder: number;
   createdAt: number;
 }
 
@@ -124,16 +135,18 @@ export async function migrateGuestDataToCloud(uid: string): Promise<MigrationRes
   }
   await flush();
 
-  const migratedItemIds = new Set<string>();
+  // By name, not id: a catalog entry and its item need not share one.
+  const migratedNames = new Set<string>();
   for (const list of lists) {
     for (const item of itemsByList.get(list.id) ?? []) {
-      migratedItemIds.add(item.id);
+      migratedNames.add(nameKey(item.name));
       await queue(() =>
         batch.set(doc(firestore, 'lists', list.id, 'items', item.id), {
           name: item.name,
           normalizedName: item.normalizedName,
           quantity: item.quantity ?? null,
           favorite: !!item.favorite,
+          categoryId: item.categoryId ?? null,
           checked: !!item.checked,
           checkedBy: item.checked ? uid : null,
           checkedByName: item.checkedByName ?? null,
@@ -151,16 +164,56 @@ export async function migrateGuestDataToCloud(uid: string): Promise<MigrationRes
   // now. The onItemCreated trigger rebuilds catalog entries for everything that
   // *is* on a list, so copying those too would double-count their usage — these
   // are the only ones that would otherwise vanish from autocomplete.
+  //
+  // A product the account already has keeps its own entry. An id the account
+  // uses for another spelling ("víz" under viz, the guest's "viz") is left to
+  // it, and the guest's entry gets a new one.
   const catalog = await db.getAllAsync<LocalCatalogEntry>('SELECT * FROM catalog');
+  const accountCatalogRef = collection(firestore, 'users', uid, 'catalog');
+  const accountCatalog = await getDocs(accountCatalogRef).catch(() => null);
+  const accountNames = new Set(accountCatalog?.docs.map((d) => nameKey(String(d.data().name ?? ''))) ?? []);
+  const accountIds = new Set(accountCatalog?.docs.map((d) => d.id) ?? []);
   for (const entry of catalog) {
-    if (migratedItemIds.has(entry.id)) continue;
+    const key = nameKey(entry.name);
+    if (migratedNames.has(key) || accountNames.has(key)) continue;
+    const ref = accountIds.has(entry.id) ? doc(accountCatalogRef) : doc(accountCatalogRef, entry.id);
     await queue(() =>
-      batch.set(doc(firestore, 'users', uid, 'catalog', entry.id), {
+      batch.set(ref, {
         name: entry.name,
         normalizedName: entry.normalizedName,
         usageCount: entry.usageCount,
         lastUsedAt: entry.lastUsedAt,
         createdAt: entry.createdAt,
+        categoryId: entry.categoryId ?? null,
+      })
+    );
+  }
+  await flush();
+
+  // The categories the migrated items point at. Any the account already has
+  // are left as they are; if it cannot be read, everything is copied, which at
+  // worst puts the guest's names back over the same ids.
+  const categories = await db.getAllAsync<LocalCategory>('SELECT * FROM categories');
+  const seededHere = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', [CATEGORIES_SEEDED_ID]);
+  const accountCategories = await getDocs(collection(firestore, 'users', uid, 'categories')).catch(
+    () => null
+  );
+  const inAccount = new Set(accountCategories?.docs.map((d) => d.id) ?? []);
+  for (const category of categories) {
+    if (inAccount.has(category.id)) continue;
+    await queue(() =>
+      batch.set(doc(firestore, 'users', uid, 'categories', category.id), {
+        name: category.name,
+        order: category.sortOrder,
+        createdAt: category.createdAt,
+      })
+    );
+  }
+  // Carried over so the defaults the guest deleted do not come back.
+  if (seededHere && !inAccount.has(CATEGORIES_SEEDED_ID)) {
+    await queue(() =>
+      batch.set(doc(firestore, 'users', uid, 'categories', CATEGORIES_SEEDED_ID), {
+        seededAt: Date.now(),
       })
     );
   }
@@ -169,8 +222,10 @@ export async function migrateGuestDataToCloud(uid: string): Promise<MigrationRes
   // Everything is up. Clearing the local tables is what makes the account's copy
   // the only one: from here the phone's storage starts a separate, empty life and
   // is seen again only after signing out.
-  await db.execAsync('DELETE FROM items; DELETE FROM lists; DELETE FROM catalog;');
+  await db.execAsync('DELETE FROM items; DELETE FROM lists; DELETE FROM catalog; DELETE FROM categories;');
   await db.runAsync("DELETE FROM meta WHERE key = 'defaultListId'");
+  // The next guest on this phone starts with the default categories again.
+  await db.runAsync('DELETE FROM meta WHERE key = ?', [CATEGORIES_SEEDED_ID]);
 
   return { migrated: true, defaultListId };
 }

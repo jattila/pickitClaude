@@ -1,17 +1,46 @@
-import { getFirestore, DocumentReference } from 'firebase-admin/firestore';
+import { getFirestore, CollectionReference, DocumentReference, DocumentSnapshot } from 'firebase-admin/firestore';
+
+/**
+ * What makes two names the same product: case and spacing do not matter,
+ * accents do ("víz" and "viz" are two names). A copy of nameKey in the app's
+ * src/services/normalize.ts; change both together.
+ */
+export function nameKey(rawName: string): string {
+  return rawName.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ');
+}
 
 /**
  * A list's catalog lives with its scope so catalogs never mix: group lists feed
- * the shared group catalog, personal lists feed the owner's personal catalog.
- * The catalog entry id mirrors the item's id (the slug of its normalized name),
- * which gives free dedupe across re-adds of the same product.
+ * the shared group catalog, personal lists feed the owner's personal one.
  */
-export function catalogDocForList(
-  list: FirebaseFirestore.DocumentData,
-  itemId: string
-): DocumentReference {
+export function catalogCollectionForList(list: FirebaseFirestore.DocumentData): CollectionReference {
   const db = getFirestore();
   return list.groupId
-    ? db.collection('groups').doc(list.groupId).collection('catalog').doc(itemId)
-    : db.collection('users').doc(list.ownerId).collection('catalog').doc(itemId);
+    ? db.collection('groups').doc(list.groupId).collection('catalog')
+    : db.collection('users').doc(list.ownerId).collection('catalog');
+}
+
+/**
+ * The entry for exactly this name, if the catalog has one. Entries are found by
+ * name, never by id: an id is the accent-free slug of whichever spelling got
+ * there first, so it does not say which spelling an entry holds, and an item's
+ * id says nothing about its entry's.
+ */
+export async function findCatalogEntry(
+  catalog: CollectionReference,
+  name: string,
+  normalizedName: string
+): Promise<DocumentSnapshot | null> {
+  if (typeof name !== 'string' || typeof normalizedName !== 'string') return null;
+  const snap = await catalog.where('normalizedName', '==', normalizedName).get();
+  return snap.docs.find((d) => nameKey(String(d.get('name') ?? '')) === nameKey(name)) ?? null;
+}
+
+/**
+ * Where a new entry goes: the item's own id while the catalog has nothing
+ * there, so an entry and its item usually share one, otherwise a generated id.
+ */
+export async function newCatalogRef(catalog: CollectionReference, preferredId: string): Promise<DocumentReference> {
+  const preferred = catalog.doc(preferredId);
+  return (await preferred.get()).exists ? catalog.doc() : preferred;
 }

@@ -1,4 +1,4 @@
-import type { AddItemResult, CatalogEntry, ShoppingItem, ShoppingList } from './types';
+import type { AddItemResult, CatalogEntry, Category, ShoppingItem, ShoppingList } from './types';
 
 /**
  * Common data-access contract implemented by both the guest (SQLite) and
@@ -34,7 +34,12 @@ export interface ListsRepository {
    * instead of silently reactivating it — the UI must ask for confirmation before
    * calling `restoreItem`.
    */
-  addItem(listId: string, rawName: string, quantity?: string | null): Promise<AddItemResult>;
+  addItem(
+    listId: string,
+    rawName: string,
+    quantity?: string | null,
+    categoryId?: string | null
+  ): Promise<AddItemResult>;
   renameItem(listId: string, itemId: string, newName: string): Promise<void>;
   /**
    * Free text ("2", "2 kg", "1 doboz") rather than a number — quantities are
@@ -43,6 +48,8 @@ export interface ListsRepository {
    */
   setItemQuantity(listId: string, itemId: string, quantity: string | null): Promise<void>;
   setItemFavorite(listId: string, itemId: string, favorite: boolean): Promise<void>;
+  /** Also remembered in the catalog, so the product lands in it the next time it is added. */
+  setItemCategory(listId: string, itemId: string, categoryId: string | null): Promise<void>;
   checkItem(listId: string, itemId: string, checkedByName: string | null): Promise<void>;
   restoreItem(listId: string, itemId: string): Promise<void>;
   deleteItem(listId: string, itemId: string): Promise<void>;
@@ -66,4 +73,26 @@ export interface ListsRepository {
   getCatalogEntries(groupId: string | null): Promise<CatalogEntry[]>;
   renameCatalogEntry(groupId: string | null, catalogId: string, newName: string): Promise<void>;
   deleteCatalogEntry(groupId: string | null, catalogId: string): Promise<void>;
+
+  /**
+   * A scope's categories (null = the caller's personal ones), sorted by their
+   * order. Live, because other members reorder and rename them.
+   */
+  subscribeCategories(groupId: string | null, onChange: (categories: Category[]) => void): () => void;
+  /**
+   * Writes the default set into a scope that has never had one. Online only in
+   * the cloud: a write queued offline could land after someone has already
+   * renamed a default, and put the old name back.
+   */
+  ensureDefaultCategories(groupId: string | null): Promise<void>;
+  /**
+   * Resolves as soon as the category exists on this device, without waiting for
+   * the server — the caller usually goes straight on to put an item in it.
+   */
+  createCategory(groupId: string | null, name: string, order: number): Promise<Category>;
+  renameCategory(groupId: string | null, categoryId: string, name: string): Promise<void>;
+  /** Items in it are left alone; a category that no longer exists reads as "Egyéb". */
+  deleteCategory(groupId: string | null, categoryId: string): Promise<void>;
+  /** Writes the given orders, for the categories whose order has changed. */
+  setCategoryOrders(groupId: string | null, orders: { id: string; order: number }[]): Promise<void>;
 }

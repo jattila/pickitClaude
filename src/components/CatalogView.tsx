@@ -1,13 +1,48 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCatalogEntries } from '../hooks/useCatalogEntries';
 import { CatalogRow } from './CatalogRow';
 import { PromptDialog } from './PromptDialog';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CategoryList } from './CategoryList';
 import type { CatalogEntry } from '../data/types';
 
-/** The catalog editor for one scope: null = personal, otherwise that group's. */
+type CatalogTab = 'products' | 'categories';
+
+/**
+ * The catalog editor for one scope: null = personal, otherwise that group's.
+ * Products and categories sit side by side here because both are what the
+ * scope remembers, and both are edited by the same people.
+ */
 export function CatalogView({ groupId }: { groupId: string | null }) {
+  const [tab, setTab] = useState<CatalogTab>('products');
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {(
+          [
+            { key: 'products', label: 'Termékek' },
+            { key: 'categories', label: 'Kategóriák' },
+          ] as const
+        ).map(({ key, label }) => (
+          <Pressable
+            key={key}
+            onPress={() => setTab(key)}
+            style={[styles.tab, tab === key && styles.tabActive]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === key }}
+          >
+            <Text style={[styles.tabLabel, tab === key && styles.tabLabelActive]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {tab === 'products' ? <ProductList groupId={groupId} /> : <CategoryList groupId={groupId} />}
+    </View>
+  );
+}
+
+function ProductList({ groupId }: { groupId: string | null }) {
   const { entries, loading, renameEntry, deleteEntry } = useCatalogEntries(groupId);
   const [renamingEntry, setRenamingEntry] = useState<CatalogEntry | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<CatalogEntry | null>(null);
@@ -62,6 +97,36 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F5F5F5',
+  },
+  tabs: {
+    flexDirection: 'row',
+    margin: 12,
+    marginBottom: 4,
+    padding: 3,
+    borderRadius: 9,
+    backgroundColor: '#E4E4E8',
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderRadius: 7,
+  },
+  tabActive: {
+    backgroundColor: 'white',
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  tabLabel: {
+    fontSize: 14,
+    color: '#666',
+  },
+  tabLabelActive: {
+    color: '#222',
+    fontWeight: '600',
   },
   scrollContent: {
     paddingBottom: 16,

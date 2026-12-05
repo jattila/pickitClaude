@@ -5,6 +5,12 @@ interface SectionHeaderRowProps {
   /** Shown on the right; omitted entirely when there is nothing to act on. */
   actionLabel?: string;
   onAction?: () => void;
+  /**
+   * A shop section inside the list: lighter and tighter than the headings
+   * that divide the screen ("Bevásárlólista", "Megvéve"), so the two levels
+   * do not read as the same thing.
+   */
+  variant?: 'section' | 'category';
 }
 
 /**
@@ -14,10 +20,11 @@ interface SectionHeaderRowProps {
  * Its own component because all three list screens render the same sections,
  * and the alternative was the same header markup copied three times.
  */
-export function SectionHeaderRow({ title, actionLabel, onAction }: SectionHeaderRowProps) {
+export function SectionHeaderRow({ title, actionLabel, onAction, variant = 'section' }: SectionHeaderRowProps) {
+  const category = variant === 'category';
   return (
-    <View style={styles.row}>
-      <Text style={styles.title}>{title}</Text>
+    <View style={[styles.row, category && styles.categoryRow]}>
+      <Text style={[styles.title, category && styles.categoryTitle]}>{title}</Text>
       {actionLabel && onAction ? (
         <Pressable onPress={onAction} hitSlop={8}>
           <Text style={styles.action}>{actionLabel}</Text>
@@ -41,6 +48,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#888',
     textTransform: 'uppercase',
+  },
+  categoryRow: {
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  categoryTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4A90D9',
+    textTransform: 'none',
   },
   action: {
     fontSize: 14,

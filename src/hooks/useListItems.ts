@@ -3,10 +3,14 @@ import { useRepository } from '../data/useRepository';
 import { useAuthStore } from '../store/authStore';
 import type { ShoppingItem } from '../data/types';
 
-/** Favourites first, then alphabetical — 'hu' so ö/ő/ü/ű land where Hungarian expects. */
-function byFavoriteThenName(a: ShoppingItem, b: ShoppingItem): number {
+/**
+ * Favourites first, then in the order the items were added, the way a list on
+ * paper reads. The id only breaks ties, so two items added in the same
+ * millisecond (a migration, say) still keep one order on every phone.
+ */
+function byFavoriteThenAdded(a: ShoppingItem, b: ShoppingItem): number {
   if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
-  return a.name.localeCompare(b.name, 'hu');
+  return (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id);
 }
 
 export function useListItems(listId: string | null) {
@@ -33,17 +37,17 @@ export function useListItems(listId: string | null) {
   // Sorted here rather than in the query: the backing stores differ (SQLite vs
   // Firestore), lists are small enough that it's free, and a Firestore orderBy
   // would drop any document missing the field it sorts on.
-  const activeItems = items.filter((item) => !item.checked).sort(byFavoriteThenName);
-  const checkedItems = items.filter((item) => item.checked).sort(byFavoriteThenName);
+  const activeItems = items.filter((item) => !item.checked).sort(byFavoriteThenAdded);
+  const checkedItems = items.filter((item) => item.checked).sort(byFavoriteThenAdded);
 
   return {
     items,
     activeItems,
     checkedItems,
     loading,
-    addItem: (rawName: string, quantity?: string | null) => {
+    addItem: (rawName: string, quantity?: string | null, categoryId?: string | null) => {
       if (!listId) throw new Error('Nincs kiválasztott lista.');
-      return repo.addItem(listId, rawName, quantity);
+      return repo.addItem(listId, rawName, quantity, categoryId);
     },
     renameItem: (itemId: string, newName: string) => {
       if (!listId) throw new Error('Nincs kiválasztott lista.');
@@ -56,6 +60,10 @@ export function useListItems(listId: string | null) {
     setItemFavorite: (itemId: string, favorite: boolean) => {
       if (!listId) throw new Error('Nincs kiválasztott lista.');
       return repo.setItemFavorite(listId, itemId, favorite);
+    },
+    setItemCategory: (itemId: string, categoryId: string | null) => {
+      if (!listId) throw new Error('Nincs kiválasztott lista.');
+      return repo.setItemCategory(listId, itemId, categoryId);
     },
     // The checker's name comes from the signed-in user, not the caller —
     // previously nothing passed it through and checked items always ended up

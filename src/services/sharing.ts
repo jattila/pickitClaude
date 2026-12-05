@@ -1,6 +1,7 @@
 import { doc, getDoc, updateDoc, type DocumentData } from '@react-native-firebase/firestore';
 import { firestore, auth } from './firebase';
 import { createGroup } from './groups';
+import { copyAllCategoriesToNewGroup, copyListCategories } from './categoryTransfer';
 
 /**
  * Sharing, in this app, is not a move — it is an audience being attached to a
@@ -76,6 +77,7 @@ export async function shareList(listId: string, options: ShareOptions): Promise<
       throw new Error('Nem vagy tagja ennek a csoportnak.');
     }
     await updateDoc(listRef, { groupId: options.existingGroupId, updatedAt: now });
+    await copyListCategories(listId, uid, null, options.existingGroupId).catch(() => undefined);
     return { groupId: options.existingGroupId, groupName: group.name };
   }
 
@@ -90,6 +92,7 @@ export async function shareList(listId: string, options: ShareOptions): Promise<
 
   const group = await createGroup(name, options.asMain ? listId : null);
   await updateDoc(listRef, { groupId: group.id, updatedAt: Date.now() });
+  await copyAllCategoriesToNewGroup(uid, group.id).catch(() => undefined);
 
   // The profile's defaultListId deliberately stays where it is. The list is the
   // same document it always was — it has only gained an audience — so the home
@@ -126,6 +129,7 @@ export async function unshareList(listId: string): Promise<void> {
     groupId: null,
     updatedAt: Date.now(),
   });
+  await copyListCategories(listId, uid, groupId, null).catch(() => undefined);
 
   const groupSnap = await getDoc(doc(firestore, 'groups', groupId)).catch(() => null);
   if (groupSnap?.exists() && (groupSnap.data() as DocumentData).mainListId === listId) {

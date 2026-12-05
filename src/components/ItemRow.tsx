@@ -8,6 +8,7 @@ interface ItemRowProps {
   onRequestRestore: () => void;
   onRenameRequest: () => void;
   onQuantityRequest: () => void;
+  onCategoryRequest: () => void;
   onToggleFavorite: () => void;
   onDeleteRequest: () => void;
 }
@@ -24,6 +25,7 @@ export function ItemRow({
   onRequestRestore,
   onRenameRequest,
   onQuantityRequest,
+  onCategoryRequest,
   onToggleFavorite,
   onDeleteRequest,
 }: ItemRowProps) {
@@ -46,6 +48,12 @@ export function ItemRow({
           icon: 'calculator-outline',
           label: 'Mennyiség',
           onPress: onQuantityRequest,
+        },
+        {
+          key: 'category',
+          icon: 'pricetag-outline',
+          label: 'Kategória',
+          onPress: onCategoryRequest,
         },
         deleteAction,
       ];

@@ -14,6 +14,12 @@ export interface ShoppingItem {
   quantity: string | null;
   /** Favourites sort to the top of their section. Per-item, not per-product. */
   favorite: boolean;
+  /**
+   * The shop section it belongs to, in the list's scope (the group's
+   * categories, or the owner's). Null, or an id that no longer exists, shows
+   * it under "Egyéb".
+   */
+  categoryId: string | null;
   checked: boolean;
   checkedBy: string | null; // uid of whoever checked it; always null locally (guests have no other members)
   checkedByName: string | null;
@@ -28,6 +34,22 @@ export interface CatalogEntry {
   normalizedName: string;
   usageCount: number;
   lastUsedAt: number;
+  createdAt: number;
+  /** The category this product was last put in, offered again the next time it is added. */
+  categoryId: string | null;
+}
+
+/**
+ * A shop section ("Pékáru", "Tejtermék, tojás"), one set per scope: each group
+ * has its own, and so does each user for their personal lists.
+ *
+ * The id is fixed when the category is made, so a rename never cuts the items
+ * that point at it loose. `order` is the walk through the shop, set by hand.
+ */
+export interface Category {
+  id: string;
+  name: string;
+  order: number;
   createdAt: number;
 }
 

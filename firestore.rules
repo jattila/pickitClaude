@@ -94,6 +94,12 @@ service cloud.firestore {
       match /catalog/{catalogItemId} {
         allow read, create, update, delete: if isSignedIn() && request.auth.uid == uid;
       }
+
+      // Shop sections for the user's personal lists, plus the `_seeded` marker
+      // that keeps the defaults from coming back once deleted.
+      match /categories/{categoryId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
     }
 
     match /groups/{groupId} {
@@ -125,6 +131,13 @@ service cloud.firestore {
       // changes the slug writes a new doc rather than updating the old one.
       match /catalog/{catalogItemId} {
         allow read, create, update, delete:
+          if isGroupMember(get(/databases/$(database)/documents/groups/$(groupId)).data);
+      }
+
+      // The group's shop sections: every member shops the same aisles, so any
+      // of them may add, rename, reorder or remove one.
+      match /categories/{categoryId} {
+        allow read, write:
           if isGroupMember(get(/databases/$(database)/documents/groups/$(groupId)).data);
       }
     }

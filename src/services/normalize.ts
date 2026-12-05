@@ -12,6 +12,22 @@ export function normalizeName(rawName: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/**
+ * What makes two names the same product: case and spacing do not matter,
+ * accents do. In Hungarian they tell words apart — "tök" and "tok", "méz" and
+ * "mez" — so "víz" and "viz" are two names, and when one is typed while the
+ * other is around the app asks rather than guessing.
+ *
+ * Document ids are not identities: an item or catalog entry made before this
+ * sits under the accent-free slug of whichever spelling came first, and a
+ * second spelling gets a generated id. Look products up by this key, never by
+ * id. The Cloud Functions keep a copy (functions/src/items/catalogPath.ts);
+ * change both together.
+ */
+export function nameKey(rawName: string): string {
+  return rawName.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
 export function slugify(normalizedName: string): string {
   const slug = normalizedName
     .replace(/[^a-z0-9\s-]/g, '')

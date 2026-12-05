@@ -1,7 +1,9 @@
 import { getDb } from './db';
-import { normalizeName, toDisplayName, toItemId } from '../../services/normalize';
+import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
-import type { AddItemResult, CatalogEntry, ShoppingItem, ShoppingList } from '../types';
+import { CATEGORIES_SEEDED_ID, defaultCategories } from '../../config/defaultCategories';
+import { sortCategories } from '../../utils/sortCategories';
+import type { AddItemResult, CatalogEntry, Category, ShoppingItem, ShoppingList } from '../types';
 
 function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -17,6 +19,10 @@ function toShoppingList(row: any): ShoppingList {
   };
 }
 
+function toCategory(row: any): Category {
+  return { id: row.id, name: row.name, order: row.sortOrder, createdAt: row.createdAt };
+}
+
 function toShoppingItem(row: any): ShoppingItem {
   return {
     id: row.id,
@@ -25,6 +31,7 @@ function toShoppingItem(row: any): ShoppingItem {
     normalizedName: row.normalizedName,
     quantity: row.quantity ?? null,
     favorite: !!row.favorite,
+    categoryId: row.categoryId ?? null,
     checked: !!row.checked,
     checkedBy: null,
     checkedByName: row.checkedByName ?? null,
@@ -38,6 +45,10 @@ function toShoppingItem(row: any): ShoppingItem {
 class LocalListsRepositoryImpl implements ListsRepository {
   private listsListeners = new Set<(lists: ShoppingList[]) => void>();
   private itemsListeners = new Map<string, Set<(items: ShoppingItem[]) => void>>();
+  private categoriesListeners = new Set<(categories: Category[]) => void>();
+  // The home screen and an open list both ask for the defaults as they mount;
+  // the second ask joins the first instead of racing it.
+  private seeding: Promise<void> | null = null;
 
   private async notifyListsChanged() {
     if (this.listsListeners.size === 0) return;
@@ -50,6 +61,12 @@ class LocalListsRepositoryImpl implements ListsRepository {
     if (!listeners || listeners.size === 0) return;
     const items = await this.getItems(listId);
     listeners.forEach((cb) => cb(items));
+  }
+
+  private async notifyCategoriesChanged() {
+    if (this.categoriesListeners.size === 0) return;
+    const categories = await this.getCategories();
+    this.categoriesListeners.forEach((cb) => cb(categories));
   }
 
   async getLists(): Promise<ShoppingList[]> {
@@ -164,28 +181,42 @@ class LocalListsRepositoryImpl implements ListsRepository {
     return () => listeners.delete(onChange);
   }
 
-  async addItem(listId: string, rawName: string, quantity: string | null = null): Promise<AddItemResult> {
+  async addItem(
+    listId: string,
+    rawName: string,
+    quantity: string | null = null,
+    categoryId: string | null = null
+  ): Promise<AddItemResult> {
     const trimmed = toDisplayName(rawName);
-    const { normalizedName, id } = toItemId(trimmed);
+    const { normalizedName, id: slugId } = toItemId(trimmed);
     const db = await getDb();
     const now = Date.now();
 
-    const existing = await db.getFirstAsync<any>('SELECT * FROM items WHERE listId = ? AND id = ?', [
-      listId,
-      id,
-    ]);
-
+    // Found by name, not id (see nameKey): "viz" is not "víz".
+    const sameFolded = await db.getAllAsync<any>(
+      'SELECT * FROM items WHERE listId = ? AND normalizedName = ?',
+      [listId, normalizedName]
+    );
+    const existing = sameFolded.find((row) => nameKey(row.name) === nameKey(trimmed));
     if (existing) {
       const item = toShoppingItem(existing);
       return { item, wasAlreadyChecked: item.checked };
     }
 
+    // The accent-free slug while it is free, a generated id for a second
+    // spelling of it.
+    const slugTaken = await db.getFirstAsync('SELECT id FROM items WHERE listId = ? AND id = ?', [
+      listId,
+      slugId,
+    ]);
+    const id = slugTaken ? generateId('item') : slugId;
+
     await db.runAsync(
-      `INSERT INTO items (id, listId, name, normalizedName, quantity, favorite, checked, checkedByName, checkedAt, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?)`,
-      [id, listId, trimmed, normalizedName, quantity, now, now]
+      `INSERT INTO items (id, listId, name, normalizedName, quantity, favorite, categoryId, checked, checkedByName, checkedAt, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, 0, NULL, NULL, ?, ?)`,
+      [id, listId, trimmed, normalizedName, quantity, categoryId, now, now]
     );
-    await this.upsertCatalog(trimmed, normalizedName, id, now);
+    await this.upsertCatalog(trimmed, normalizedName, slugId, now, categoryId);
     await this.notifyItemsChanged(listId);
 
     const item: ShoppingItem = {
@@ -195,6 +226,7 @@ class LocalListsRepositoryImpl implements ListsRepository {
       normalizedName,
       quantity,
       favorite: false,
+      categoryId,
       checked: false,
       checkedBy: null,
       checkedByName: null,
@@ -205,41 +237,85 @@ class LocalListsRepositoryImpl implements ListsRepository {
     return { item, wasAlreadyChecked: false };
   }
 
-  private async upsertCatalog(name: string, normalizedName: string, id: string, now: number) {
+  /** The catalog entry for exactly this name, if there is one (see nameKey). */
+  private async findCatalogRow(name: string, normalizedName: string): Promise<any | null> {
     const db = await getDb();
+    const rows = await db.getAllAsync<any>('SELECT * FROM catalog WHERE normalizedName = ?', [
+      normalizedName,
+    ]);
+    return rows.find((row) => nameKey(row.name) === nameKey(name)) ?? null;
+  }
+
+  /**
+   * A null category leaves the remembered one alone: adding a product without
+   * picking a section is not a statement that it has none. `slugId` is the id
+   * a new entry gets if no other entry holds it already.
+   */
+  private async upsertCatalog(
+    name: string,
+    normalizedName: string,
+    slugId: string,
+    now: number,
+    categoryId: string | null
+  ) {
+    const db = await getDb();
+    const existing = await this.findCatalogRow(name, normalizedName);
+    if (existing) {
+      await db.runAsync(
+        `UPDATE catalog SET name = ?, usageCount = usageCount + 1, lastUsedAt = ?,
+           categoryId = COALESCE(?, categoryId) WHERE id = ?`,
+        [name, now, categoryId, existing.id]
+      );
+      return;
+    }
+    const slugTaken = await db.getFirstAsync('SELECT id FROM catalog WHERE id = ?', [slugId]);
     await db.runAsync(
-      `INSERT INTO catalog (id, name, normalizedName, usageCount, lastUsedAt, createdAt)
-       VALUES (?, ?, ?, 1, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET name = excluded.name, usageCount = usageCount + 1, lastUsedAt = excluded.lastUsedAt`,
-      [id, name, normalizedName, now, now]
+      `INSERT INTO catalog (id, name, normalizedName, usageCount, lastUsedAt, createdAt, categoryId)
+       VALUES (?, ?, ?, 1, ?, ?, ?)`,
+      [slugTaken ? generateId('cat') : slugId, name, normalizedName, now, now, categoryId]
     );
+  }
+
+  /**
+   * Carries a renamed item's catalog entry across to the new name, the same
+   * way the onItemUpdated function does for signed-in users. A rename says
+   * the old name was wrong, so it does not stay behind as a suggestion.
+   */
+  private async renameInCatalog(
+    oldName: string,
+    oldNormalizedName: string,
+    newName: string,
+    newNormalizedName: string,
+    categoryId: string | null,
+    now: number
+  ) {
+    const db = await getDb();
+    const oldEntry = await this.findCatalogRow(oldName, oldNormalizedName);
+    const newEntry = await this.findCatalogRow(newName, newNormalizedName);
+    if (newEntry) {
+      if (oldEntry && oldEntry.id !== newEntry.id) {
+        await db.runAsync('DELETE FROM catalog WHERE id = ?', [oldEntry.id]);
+      }
+      await db.runAsync(
+        'UPDATE catalog SET name = ?, lastUsedAt = ?, categoryId = COALESCE(?, categoryId) WHERE id = ?',
+        [newName, now, categoryId, newEntry.id]
+      );
+    } else if (oldEntry) {
+      await db.runAsync(
+        `UPDATE catalog SET name = ?, normalizedName = ?, lastUsedAt = ?,
+           categoryId = COALESCE(?, categoryId) WHERE id = ?`,
+        [newName, newNormalizedName, now, categoryId, oldEntry.id]
+      );
+    } else {
+      await this.upsertCatalog(newName, newNormalizedName, toItemId(newName).id, now, categoryId);
+    }
   }
 
   async renameItem(listId: string, itemId: string, newName: string): Promise<void> {
     const db = await getDb();
     const trimmed = toDisplayName(newName);
-    const { normalizedName, id: newId } = toItemId(trimmed);
+    const normalizedName = normalizeName(trimmed);
     const now = Date.now();
-
-    if (newId === itemId) {
-      await db.runAsync('UPDATE items SET name = ?, normalizedName = ?, updatedAt = ? WHERE listId = ? AND id = ?', [
-        trimmed,
-        normalizedName,
-        now,
-        listId,
-        itemId,
-      ]);
-      await this.notifyItemsChanged(listId);
-      return;
-    }
-
-    const collision = await db.getFirstAsync('SELECT id FROM items WHERE listId = ? AND id = ?', [
-      listId,
-      newId,
-    ]);
-    if (collision) {
-      throw new Error('Már van ilyen nevű tétel ezen a listán.');
-    }
 
     const existing = await db.getFirstAsync<any>('SELECT * FROM items WHERE listId = ? AND id = ?', [
       listId,
@@ -247,31 +323,33 @@ class LocalListsRepositoryImpl implements ListsRepository {
     ]);
     if (!existing) throw new Error('A tétel már nem létezik.');
 
-    await db.runAsync('DELETE FROM items WHERE listId = ? AND id = ?', [listId, itemId]);
-    await db.runAsync(
-      `INSERT INTO items (id, listId, name, normalizedName, quantity, favorite, checked, checkedByName, checkedAt, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        newId,
-        listId,
+    // In place: the id is not the name (see nameKey). Only another item called
+    // exactly this blocks it.
+    const sameFolded = await db.getAllAsync<any>(
+      'SELECT id, name FROM items WHERE listId = ? AND normalizedName = ?',
+      [listId, normalizedName]
+    );
+    if (sameFolded.some((row) => row.id !== itemId && nameKey(row.name) === nameKey(trimmed))) {
+      throw new Error('Már van ilyen nevű tétel ezen a listán.');
+    }
+
+    await db.runAsync('UPDATE items SET name = ?, normalizedName = ?, updatedAt = ? WHERE listId = ? AND id = ?', [
+      trimmed,
+      normalizedName,
+      now,
+      listId,
+      itemId,
+    ]);
+    if (nameKey(existing.name) !== nameKey(trimmed)) {
+      await this.renameInCatalog(
+        existing.name,
+        existing.normalizedName,
         trimmed,
         normalizedName,
-        existing.quantity,
-        // Renaming re-inserts the row under a new id; anything omitted here is
-        // silently dropped, so every column has to be carried across.
-        existing.favorite,
-        existing.checked,
-        existing.checkedByName,
-        existing.checkedAt,
-        existing.createdAt,
-        now,
-      ]
-    );
-    await this.upsertCatalog(trimmed, normalizedName, newId, now);
-    // The old name is dropped from the catalog: it only ever got there because
-    // of this item, and renaming says it was wrong. Keeping it would go on
-    // offering the mistake as a suggestion forever.
-    await db.runAsync('DELETE FROM catalog WHERE id = ?', [itemId]);
+        existing.categoryId ?? null,
+        now
+      );
+    }
     await this.notifyItemsChanged(listId);
   }
 
@@ -294,6 +372,25 @@ class LocalListsRepositoryImpl implements ListsRepository {
       listId,
       itemId,
     ]);
+    await this.notifyItemsChanged(listId);
+  }
+
+  async setItemCategory(listId: string, itemId: string, categoryId: string | null): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE items SET categoryId = ?, updatedAt = ? WHERE listId = ? AND id = ?', [
+      categoryId,
+      Date.now(),
+      listId,
+      itemId,
+    ]);
+    // Unlike adding, choosing "no category" here is deliberate, so it is
+    // remembered as well.
+    const item = await db.getFirstAsync<any>('SELECT name, normalizedName FROM items WHERE listId = ? AND id = ?', [
+      listId,
+      itemId,
+    ]);
+    const entry = item ? await this.findCatalogRow(item.name, item.normalizedName) : null;
+    if (entry) await db.runAsync('UPDATE catalog SET categoryId = ? WHERE id = ?', [categoryId, entry.id]);
     await this.notifyItemsChanged(listId);
   }
 
@@ -340,39 +437,126 @@ class LocalListsRepositoryImpl implements ListsRepository {
       usageCount: row.usageCount,
       lastUsedAt: row.lastUsedAt,
       createdAt: row.createdAt,
+      categoryId: row.categoryId ?? null,
     }));
   }
 
   async renameCatalogEntry(_groupId: string | null, catalogId: string, newName: string): Promise<void> {
     const db = await getDb();
     const trimmed = toDisplayName(newName);
-    const { normalizedName, id: newId } = toItemId(trimmed);
+    const normalizedName = normalizeName(trimmed);
 
-    if (newId === catalogId) {
-      await db.runAsync('UPDATE catalog SET name = ?, normalizedName = ? WHERE id = ?', [
-        trimmed,
-        normalizedName,
-        catalogId,
-      ]);
-      return;
+    // In place, like an item: the id is not the name (see nameKey).
+    const sameFolded = await db.getAllAsync<any>('SELECT id, name FROM catalog WHERE normalizedName = ?', [
+      normalizedName,
+    ]);
+    if (sameFolded.some((row) => row.id !== catalogId && nameKey(row.name) === nameKey(trimmed))) {
+      throw new Error('Már van ilyen nevű termék a katalógusban.');
     }
 
-    const collision = await db.getFirstAsync('SELECT id FROM catalog WHERE id = ?', [newId]);
-    if (collision) throw new Error('Már van ilyen nevű termék a katalógusban.');
-
-    const existing = await db.getFirstAsync<any>('SELECT * FROM catalog WHERE id = ?', [catalogId]);
+    const existing = await db.getFirstAsync('SELECT id FROM catalog WHERE id = ?', [catalogId]);
     if (!existing) throw new Error('A termék már nem létezik a katalógusban.');
-
-    await db.runAsync('DELETE FROM catalog WHERE id = ?', [catalogId]);
-    await db.runAsync(
-      `INSERT INTO catalog (id, name, normalizedName, usageCount, lastUsedAt, createdAt) VALUES (?, ?, ?, ?, ?, ?)`,
-      [newId, trimmed, normalizedName, existing.usageCount, existing.lastUsedAt, existing.createdAt]
-    );
+    await db.runAsync('UPDATE catalog SET name = ?, normalizedName = ? WHERE id = ?', [
+      trimmed,
+      normalizedName,
+      catalogId,
+    ]);
   }
 
   async deleteCatalogEntry(_groupId: string | null, catalogId: string): Promise<void> {
     const db = await getDb();
     await db.runAsync('DELETE FROM catalog WHERE id = ?', [catalogId]);
+  }
+
+  // Guests have no groups, so every category method ignores the scope: there
+  // is only the one local set.
+
+  private async getCategories(): Promise<Category[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync('SELECT * FROM categories');
+    return sortCategories(rows.map(toCategory));
+  }
+
+  subscribeCategories(_groupId: string | null, onChange: (categories: Category[]) => void): () => void {
+    this.categoriesListeners.add(onChange);
+    this.getCategories().then(onChange);
+    return () => this.categoriesListeners.delete(onChange);
+  }
+
+  ensureDefaultCategories(_groupId: string | null): Promise<void> {
+    if (!this.seeding) {
+      this.seeding = this.seedDefaultCategories().finally(() => {
+        this.seeding = null;
+      });
+    }
+    return this.seeding;
+  }
+
+  private async seedDefaultCategories(): Promise<void> {
+    const db = await getDb();
+    const seeded = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', [CATEGORIES_SEEDED_ID]);
+    if (seeded) return;
+    const now = Date.now();
+    // OR IGNORE, and the marker last: if this is cut short, the next run
+    // fills in the rest without doubling anything.
+    for (const category of defaultCategories()) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO categories (id, name, sortOrder, createdAt) VALUES (?, ?, ?, ?)',
+        [category.id, category.name, category.order, now]
+      );
+    }
+    await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
+      CATEGORIES_SEEDED_ID,
+      String(now),
+    ]);
+    await this.notifyCategoriesChanged();
+  }
+
+  async createCategory(_groupId: string | null, name: string, order: number): Promise<Category> {
+    const db = await getDb();
+    const trimmed = name.trim();
+    const { normalizedName, id: baseId } = toItemId(trimmed);
+    const existing = await this.getCategories();
+    if (existing.some((c) => normalizeName(c.name) === normalizedName)) {
+      throw new Error('Már van ilyen nevű kategória.');
+    }
+    // The slug can still be taken by a category since renamed to something
+    // else, whose id stayed behind.
+    const id = existing.some((c) => c.id === baseId) ? `${baseId}-${generateId('c')}` : baseId;
+    const category: Category = { id, name: trimmed, order, createdAt: Date.now() };
+    await db.runAsync('INSERT INTO categories (id, name, sortOrder, createdAt) VALUES (?, ?, ?, ?)', [
+      category.id,
+      category.name,
+      category.order,
+      category.createdAt,
+    ]);
+    await this.notifyCategoriesChanged();
+    return category;
+  }
+
+  async renameCategory(_groupId: string | null, categoryId: string, name: string): Promise<void> {
+    const db = await getDb();
+    const trimmed = name.trim();
+    const existing = await this.getCategories();
+    if (existing.some((c) => c.id !== categoryId && normalizeName(c.name) === normalizeName(trimmed))) {
+      throw new Error('Már van ilyen nevű kategória.');
+    }
+    await db.runAsync('UPDATE categories SET name = ? WHERE id = ?', [trimmed, categoryId]);
+    await this.notifyCategoriesChanged();
+  }
+
+  async deleteCategory(_groupId: string | null, categoryId: string): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('DELETE FROM categories WHERE id = ?', [categoryId]);
+    await this.notifyCategoriesChanged();
+  }
+
+  async setCategoryOrders(_groupId: string | null, orders: { id: string; order: number }[]): Promise<void> {
+    const db = await getDb();
+    for (const { id, order } of orders) {
+      await db.runAsync('UPDATE categories SET sortOrder = ? WHERE id = ?', [order, id]);
+    }
+    await this.notifyCategoriesChanged();
   }
 
 }

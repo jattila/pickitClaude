@@ -1,4 +1,5 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 export interface PickerOption {
   key: string;
@@ -12,6 +13,8 @@ interface PickerDialogProps {
   title: string;
   message?: string;
   options: PickerOption[];
+  /** The current choice, ticked, when there is one. */
+  selectedKey?: string | null;
   onSelect: (key: string) => void;
   onCancel: () => void;
 }
@@ -29,6 +32,7 @@ export function PickerDialog({
   title,
   message,
   options,
+  selectedKey,
   onSelect,
   onCancel,
 }: PickerDialogProps) {
@@ -43,9 +47,19 @@ export function PickerDialog({
               ours — a family with six of them should still reach the last one. */}
           <ScrollView style={styles.options} bounces={false}>
             {options.map((option) => (
-              <Pressable key={option.key} style={styles.option} onPress={() => onSelect(option.key)}>
-                <Text style={styles.optionLabel}>{option.label}</Text>
-                {option.hint ? <Text style={styles.optionHint}>{option.hint}</Text> : null}
+              <Pressable
+                key={option.key}
+                style={styles.option}
+                onPress={() => onSelect(option.key)}
+                accessibilityState={{ selected: option.key === selectedKey }}
+              >
+                <View style={styles.optionText}>
+                  <Text style={styles.optionLabel}>{option.label}</Text>
+                  {option.hint ? <Text style={styles.optionHint}>{option.hint}</Text> : null}
+                </View>
+                {option.key === selectedKey ? (
+                  <Ionicons name="checkmark" size={20} color="#4A90D9" />
+                ) : null}
               </Pressable>
             ))}
           </ScrollView>
@@ -87,12 +101,19 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   options: {
-    maxHeight: 280,
+    // Tall enough for the default categories to need only a short scroll.
+    maxHeight: 420,
   },
   option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#E8E8E8',
+  },
+  optionText: {
+    flex: 1,
   },
   optionLabel: {
     fontSize: 15,

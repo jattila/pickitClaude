@@ -390,3 +390,103 @@ TestFlight oldala megkapná a Referer fejlécben.
 ellenőrzőfájlt karban kell tartani, ha az aláíró kulcs vagy a Team ID változik
 (OPERATIONS.md 15. pont). A régi buildeken a link a weboldalt nyitja meg, ahonnan
 a gomb a régi módon továbbviszi az appba, tehát semmi nem romlik el.
+
+---
+
+## Kategóriák: a tételhez tartoznak, a katalógus csak megjegyzi őket
+
+**A cél:** a boltban egy-egy részlegen sok tétel van egymás mellett. Ha a lista
+részlegenként csoportosít, a bevásárlás egy körben elintézhető.
+
+**Amit javasoltam, és amit végül választottunk:** én a kategóriát a termékhez
+tettem volna, a katalógusba. Akkor egyszer kellene beállítani, és a csoport minden
+listáján ugyanoda kerülne. A felhasználó a **tételhez** kötötte (2026-12-04). Az
+eredmény mégis közel van ehhez, mert a katalógus megjegyzi, hol volt a termék
+legutóbb, és a következő felvételnél azt adja meg. Így egy-egy tétel kivételként
+máshová tehető anélkül, hogy a többi listán bármi elmozdulna.
+
+**Hogyan működik:**
+- A tétel `categoryId` mezője a lista hatókörének (csoport, illetve a tulajdonos)
+  egyik kategóriájára mutat. Ha a mező üres, vagy olyan kategóriára mutat, ami már
+  nincs meg, a tétel az „Egyéb” alá kerül. Kategória törlésekor ezért nem kell a
+  tételeket átírni.
+- **A megjegyzett kategóriát** a felhőben az item-triggerek írják a katalógusba,
+  mert a szerver tudja, melyik hatókör katalógusába tartozik a lista.
+  - Felvételkor csak akkor írják be, ha a tételnek van kategóriája. Ha valaki nem
+    választ kategóriát, az még nem jelenti, hogy a terméknek nincs.
+  - A ⋮ menüben választott „Kategória nélkül” viszont szándékos, ezért azt is
+    megjegyzik.
+- A kategória azonosítója a név slugja a létrehozáskor, utána **nem változik**.
+  Átnevezéskor csak a név változik, így a tételek hivatkozása nem törik el.
+
+**Az alapkészlet és a `_seeded` jelző:** minden hatókör 12 alapkategóriával indul.
+- Mindenhol ugyanazok az azonosítóik. Ezért nem lesz duplikáció, ha két tag
+  egyszerre tölti fel őket, és a megosztott listán is egyeznek.
+- A feltöltés a felhőben **csak online** fut, a szerver válasza alapján.
+  - Egy üres gyorsítótár nem mondja meg, volt-e már feltöltés.
+  - Egy offline sorba állított feltöltés pedig később felülírhatna egy közben
+    átnevezett kategóriát.
+- A jelző miatt nem jönnek vissza az alapkategóriák, ha valaki mindet törölte.
+
+**Átvitel hatókörök között:** megosztáskor a tételek a régi hatókör kategóriáira
+mutatnak. Átvitel nélkül a lista épp akkor hullana „Egyéb”-be, amikor másoknak
+megmutatjuk.
+- Új csoport a megosztó **teljes** készletét kapja meg, a sorrenddel és a
+  jelzővel együtt.
+- Meglévő csoport, a megosztás megszüntetése és a regisztráció utáni adatátvitel
+  esetén csak a hiányzó kategóriák kerülnek át, a cél végére.
+
+**Sorrendezés ▲▼ gombokkal, húzás helyett:** ugyanazért, amiért a sorokban ⋮ menü
+van hosszú nyomás helyett: ami egy soron elvégezhető, az látsszon rajta. Új
+függőség sem kell hozzá. Egy lépés minden kategória sorszámát a pozíciójára írja
+át, nem csak a két cseréltét: két tag egyidejű átrendezése egyforma sorszámokat
+hagyhat hátra, és két egyforma érték cseréje semmit nem változtatna.
+
+**A rendezés hozzáadási sorrend lett ABC helyett** (szintén 2026-12-04): a
+kategórián belül elöl a kedvencek, utána a felvétel sorrendje, mint egy papíron
+írt listán. ABC-kapcsoló egyelőre nincs.
+
+## Ékezet: a „víz” és a „viz” két név, és az app rákérdez
+
+**Döntés (2026-12-05):** a termék azonossága a pontos név: a kis- és nagybetű, illetve
+a szóközök nem számítanak, az ékezet igen (`nameKey`). Ha a beírt név csak
+ékezetben tér el egy meglévőtől, az app megkérdezi: „Ugyanaz a termék?”.
+- **Ugyanaz:**
+  - ha a listán van, a meglévő tételt használja, a megvettet visszateszi;
+  - ha csak a katalógusban van, a katalógus írásmódjával veszi fel.
+- **Külön tétel:** külön terméket hoz létre.
+
+**Miért:** korábban az ékezet nélküli slug volt a dokumentum azonosítója, így a
+„viz” és a „víz” ugyanaz a dokumentum volt. A második írásmód beírása után nem
+történt semmi, a katalógusban pedig mindig az utoljára beírt írásmód maradt. A
+magyarban viszont az ékezet szavakat különböztet meg (tök/tok, méz/mez), ezért
+egyik írásmódot sem lehet szó nélkül a másikra cserélni. Az ékezet nélküli,
+siető gépelést pedig nem szabad büntetni, ezért az app nem dönt helyette, hanem
+kérdez. Kétszer ugyanarra nem kérdez rá: a katalógusban már szereplő írásmód
+önálló termék, akár a kérdésre adott válasz, akár egy ajánlásra koppintás tette
+oda.
+
+**Hogyan:**
+- **A dokumentum-azonosító csak tárolási kulcs, nem a név:**
+  - új termék az ékezet nélküli slugot kapja, ha szabad, mint eddig, így két
+    telefon offline is ugyanabba a dokumentumba ír;
+  - a második írásmód generált azonosítót kap;
+  - a régi adatot nem kellett migrálni: a `tejfol` azonosítójú „tejföl” érvényes
+    marad.
+- **Keresés mindig név szerint:**
+  - a `normalizedName` (ékezet nélküli) mezőre szűrünk, utána `nameKey` szerint;
+  - Firestore-ban ez offline a gyorsítótárból is működik;
+  - a tétel és a katalógusbejegyzés is így kapcsolódik egymáshoz, a kliensen és a
+    Cloud Functionsben (`catalogPath.ts`, ahol a `nameKey` másolata van) egyaránt.
+- **Az átnevezés helyben történik:**
+  - nincs többé törlés és újralétrehozás, mert az azonosítónak nem kell követnie
+    a nevet, így mező sem veszhet el közben;
+  - a katalógusbejegyzés az új névhez kerül, vagy ha annak már van saját
+    bejegyzése, a régi törlődik. Továbbra is úgy kezeljük, hogy az átnevezés a
+    régi név hibáját jelzi.
+- **Egyetlen párbeszéd:** a megvett tételnél az „Ugyanaz” rögtön visszateszi a
+  tételt, nem nyit második kérdést. Az iOS nem megbízható, ha egy Modal akkor
+  nyílik, amikor a másik épp bezárul.
+
+**Átmenet:** a régi appverzió még az azonosítóval dönt, ezért amíg frissül, egynek
+veszi a két írásmódot. Ez adatot nem ront el.

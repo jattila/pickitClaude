@@ -1,6 +1,6 @@
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { catalogDocForList } from './catalogPath';
+import { catalogCollectionForList, findCatalogEntry, newCatalogRef } from './catalogPath';
 import { recordPendingChange } from '../digest/pendingChanges';
 
 export const onItemCreated = onDocumentCreated('lists/{listId}/items/{itemId}', async (event) => {
@@ -17,23 +17,28 @@ export const onItemCreated = onDocumentCreated('lists/{listId}/items/{itemId}', 
 
   const now = Date.now();
 
-  // Upsert the catalog entry (dedupe by item id = normalized-name slug).
-  const catalogRef = catalogDocForList(list, itemId);
-  const catalogSnap = await catalogRef.get();
-  if (catalogSnap.exists) {
-    await catalogRef.update({
+  // Upsert the catalog entry for this exact name (see catalogPath).
+  //
+  // The category is remembered only when the item has one: adding a product
+  // without picking a section is not a statement that it has none.
+  const catalog = catalogCollectionForList(list);
+  const entry = await findCatalogEntry(catalog, item.name, item.normalizedName);
+  const category = typeof item.categoryId === 'string' ? { categoryId: item.categoryId } : {};
+  if (entry) {
+    await entry.ref.update({
       name: item.name,
-      normalizedName: item.normalizedName,
       usageCount: FieldValue.increment(1),
       lastUsedAt: now,
+      ...category,
     });
   } else {
-    await catalogRef.set({
+    await (await newCatalogRef(catalog, itemId)).set({
       name: item.name,
       normalizedName: item.normalizedName,
       usageCount: 1,
       lastUsedAt: now,
       createdAt: now,
+      ...category,
     });
   }
 

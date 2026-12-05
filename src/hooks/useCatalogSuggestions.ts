@@ -54,7 +54,7 @@ export function useCatalogSuggestions(prefix: string, groupId?: string | null) {
   // match: "tejfol" and "tejföl" reach the same entry.
   const needle = normalizeName(prefix);
 
-  return useMemo(() => {
+  const suggestions = useMemo(() => {
     if (!needle) return [];
     return entries
       .filter((entry) => entry.normalizedName.includes(needle))
@@ -68,4 +68,9 @@ export function useCatalogSuggestions(prefix: string, groupId?: string | null) {
       })
       .slice(0, MAX_SUGGESTIONS);
   }, [entries, needle]);
+
+  // The whole catalog as well, for what the suggestions leave out: a name
+  // typed in full and added without tapping a suggestion is still a product
+  // the catalog may know a category for.
+  return { suggestions, entries };
 }

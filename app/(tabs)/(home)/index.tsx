@@ -50,10 +50,15 @@ export default function ListsOverviewScreen() {
   const {
     scrollViewRef,
     sections,
+    categoriesById,
+    requestItemCategory,
+    inputCategory,
+    openInputCategoryPicker,
+    clearInputCategory,
     scrollTargetId,
     handleTargetLayout,
     handleAdd,
-    existingItemIds,
+    existingNameKeys,
     recentPurchaseBanners,
     setRestoreRequest,
     setRenamingItem,
@@ -201,11 +206,12 @@ export default function ListsOverviewScreen() {
         {sections.length > 0 ? <SectionHeaderRow title="Bevásárlólista" /> : null}
 
         {sections.map((section) => (
-          <Fragment key={section.title ?? 'active'}>
+          <Fragment key={section.key}>
             {section.title ? (
               <SectionHeaderRow
                 title={section.title}
-                actionLabel={checkedCount > 0 ? 'Mind törlése' : undefined}
+                variant={section.kind === 'category' ? 'category' : 'section'}
+                actionLabel={section.kind === 'checked' && checkedCount > 0 ? 'Mind törlése' : undefined}
                 onAction={clearCheckedRequest}
               />
             ) : null}
@@ -217,6 +223,7 @@ export default function ListsOverviewScreen() {
                   onRequestRestore={() => setRestoreRequest(item)}
                   onRenameRequest={() => setRenamingItem(item)}
                   onQuantityRequest={() => setQuantityItem(item)}
+                  onCategoryRequest={() => requestItemCategory(item)}
                   onToggleFavorite={() => toggleFavorite(item)}
                   onDeleteRequest={() => setDeletingItem(item)}
                 />
@@ -231,7 +238,11 @@ export default function ListsOverviewScreen() {
           listId={active.listId}
           groupId={active.groupId}
           onSubmit={handleAdd}
-          excludeIds={existingItemIds}
+          excludeNameKeys={existingNameKeys}
+          categoriesById={categoriesById}
+          category={inputCategory}
+          onCategoryPress={openInputCategoryPicker}
+          onCategoryClear={clearInputCategory}
         />
       </View>
 

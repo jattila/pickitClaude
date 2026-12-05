@@ -32,10 +32,15 @@ export default function ListDetailScreen() {
   const {
     scrollViewRef,
     sections,
+    categoriesById,
+    requestItemCategory,
+    inputCategory,
+    openInputCategoryPicker,
+    clearInputCategory,
     scrollTargetId,
     handleTargetLayout,
     handleAdd,
-    existingItemIds,
+    existingNameKeys,
     recentPurchaseBanners,
     setRestoreRequest,
     setRenamingItem,
@@ -87,14 +92,15 @@ export default function ListDetailScreen() {
           </View>
         ) : (
           sections.map((section) => (
-            <Fragment key={section.title ?? 'active'}>
+            <Fragment key={section.key}>
               {section.title ? (
-              <SectionHeaderRow
-                title={section.title}
-                actionLabel={checkedCount > 0 ? 'Mind törlése' : undefined}
-                onAction={clearCheckedRequest}
-              />
-            ) : null}
+                <SectionHeaderRow
+                  title={section.title}
+                  variant={section.kind === 'category' ? 'category' : 'section'}
+                  actionLabel={section.kind === 'checked' && checkedCount > 0 ? 'Mind törlése' : undefined}
+                  onAction={clearCheckedRequest}
+                />
+              ) : null}
               {section.data.map((item) => (
                 <View
                   key={item.id}
@@ -106,6 +112,7 @@ export default function ListDetailScreen() {
                     onRequestRestore={() => setRestoreRequest(item)}
                     onRenameRequest={() => setRenamingItem(item)}
                     onQuantityRequest={() => setQuantityItem(item)}
+                    onCategoryRequest={() => requestItemCategory(item)}
                     onToggleFavorite={() => toggleFavorite(item)}
                     onDeleteRequest={() => setDeletingItem(item)}
                   />
@@ -121,7 +128,11 @@ export default function ListDetailScreen() {
           listId={listId}
           groupId={list?.groupId}
           onSubmit={handleAdd}
-          excludeIds={existingItemIds}
+          excludeNameKeys={existingNameKeys}
+          categoriesById={categoriesById}
+          category={inputCategory}
+          onCategoryPress={openInputCategoryPicker}
+          onCategoryClear={clearInputCategory}
         />
       </View>
 

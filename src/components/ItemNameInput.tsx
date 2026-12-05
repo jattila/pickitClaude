@@ -1,31 +1,65 @@
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useCatalogSuggestions } from '../hooks/useCatalogSuggestions';
-import { lowercaseFirstChar, toDisplayName } from '../services/normalize';
+import { lowercaseFirstChar, nameKey, normalizeName, toDisplayName } from '../services/normalize';
+import type { CatalogEntry, Category } from '../data/types';
+
+/** What the scope's catalog knows of a name being added. */
+export interface CatalogMatch {
+  /** The product with exactly this name. */
+  exact: CatalogEntry | null;
+  /** Failing that, the most bought one whose name differs from it only in accents. */
+  similar: CatalogEntry | null;
+}
 
 interface ItemNameInputProps {
   listId: string | null;
-  onSubmit: (name: string, quantity: string | null) => void;
-  /** Catalog ids already on the list — filtered out of the suggestions. */
-  excludeIds?: string[];
+  onSubmit: (name: string, quantity: string | null, catalog: CatalogMatch) => void;
+  /** nameKeys of what is already on the list — filtered out of the suggestions. */
+  excludeNameKeys?: string[];
   /** Names the catalog scope directly, for group screens. */
   groupId?: string | null;
+  /** The scope's categories, to name the one each suggestion was last in. */
+  categoriesById?: Map<string, Category>;
+  /** Picked for the next item; shown as a chip above the field until it is added. */
+  category?: Category | null;
+  onCategoryPress?: () => void;
+  onCategoryClear?: () => void;
 }
 
-export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNameInputProps) {
+export function ItemNameInput({
+  listId,
+  onSubmit,
+  excludeNameKeys,
+  groupId,
+  categoriesById,
+  category,
+  onCategoryPress,
+  onCategoryClear,
+}: ItemNameInputProps) {
   const [value, setValue] = useState('');
   const [quantity, setQuantity] = useState('');
   const nameRef = useRef<TextInput>(null);
   const quantityRef = useRef<TextInput>(null);
-  const allSuggestions = useCatalogSuggestions(value, groupId);
-  const suggestions = excludeIds?.length
-    ? allSuggestions.filter((s) => !excludeIds.includes(s.id))
+  const { suggestions: allSuggestions, entries } = useCatalogSuggestions(value, groupId);
+  const suggestions = excludeNameKeys?.length
+    ? allSuggestions.filter((s) => !excludeNameKeys.includes(nameKey(s.name)))
     : allSuggestions;
 
   const submit = (name: string) => {
     const trimmed = toDisplayName(name);
     if (!trimmed) return;
-    onSubmit(trimmed, quantity.trim() || null);
+    // By name, not id: an entry's id does not say which spelling it holds.
+    const key = nameKey(trimmed);
+    const folded = normalizeName(trimmed);
+    const exact = entries.find((entry) => nameKey(entry.name) === key) ?? null;
+    const similar = exact
+      ? null
+      : (entries
+          .filter((entry) => entry.normalizedName === folded)
+          .sort((a, b) => b.usageCount - a.usageCount)[0] ?? null);
+    onSubmit(trimmed, quantity.trim() || null, { exact, similar });
     setValue('');
     setQuantity('');
     // The quantity is typed last, so that is where the cursor sits when an
@@ -38,18 +72,43 @@ export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNam
     <View>
       {suggestions.length > 0 ? (
         <View style={styles.suggestions}>
-          {suggestions.map((suggestion) => (
-            <Pressable
-              key={suggestion.id}
-              style={styles.suggestionRow}
-              onPress={() => submit(suggestion.name)}
-            >
-              <Text style={styles.suggestionText}>{suggestion.name}</Text>
-            </Pressable>
-          ))}
+          {suggestions.map((suggestion) => {
+            const lastCategory = suggestion.categoryId
+              ? categoriesById?.get(suggestion.categoryId)
+              : undefined;
+            return (
+              <Pressable
+                key={suggestion.id}
+                style={styles.suggestionRow}
+                onPress={() => submit(suggestion.name)}
+              >
+                <Text style={styles.suggestionText}>
+                  {suggestion.name}
+                  {lastCategory ? (
+                    <Text style={styles.suggestionCategory}> · {lastCategory.name}</Text>
+                  ) : null}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
-      <View style={styles.inputRow}>
+      {category ? (
+        <View style={styles.chipRow}>
+          <Pressable
+            style={styles.chip}
+            onPress={onCategoryClear}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`Kategória: ${category.name}. Törlés`}
+          >
+            <Ionicons name="pricetag" size={13} color="#4A90D9" />
+            <Text style={styles.chipLabel}>{category.name}</Text>
+            <Ionicons name="close" size={15} color="#4A90D9" />
+          </Pressable>
+        </View>
+      ) : null}
+      <View style={[styles.inputRow, category && styles.inputRowUnderChip]}>
         <TextInput
           ref={nameRef}
           value={value}
@@ -74,6 +133,21 @@ export function ItemNameInput({ listId, onSubmit, excludeIds, groupId }: ItemNam
           // field, and letting this field blur first would close and reopen it.
           submitBehavior="submit"
         />
+        {onCategoryPress ? (
+          <Pressable
+            onPress={onCategoryPress}
+            hitSlop={6}
+            style={styles.categoryButton}
+            accessibilityRole="button"
+            accessibilityLabel="Kategória választása"
+          >
+            <Ionicons
+              name={category ? 'pricetag' : 'pricetag-outline'}
+              size={22}
+              color={category ? '#4A90D9' : '#999'}
+            />
+          </Pressable>
+        ) : null}
         <Pressable style={styles.addButton} onPress={() => submit(value)}>
           <Text style={styles.addButtonLabel}>Hozzáad</Text>
         </Pressable>
@@ -110,6 +184,35 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 15,
   },
+  // The chip row above carries the dividing line instead.
+  inputRowUnderChip: {
+    borderTopWidth: 0,
+  },
+  categoryButton: {
+    paddingHorizontal: 2,
+    paddingVertical: 8,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    backgroundColor: 'white',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E0E0E0',
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: '#EAF2FB',
+  },
+  chipLabel: {
+    fontSize: 13,
+    color: '#2F6DAE',
+  },
   addButton: {
     backgroundColor: '#4A90D9',
     borderRadius: 8,
@@ -132,5 +235,9 @@ const styles = StyleSheet.create({
   suggestionText: {
     fontSize: 15,
     color: '#333',
+  },
+  suggestionCategory: {
+    fontSize: 13,
+    color: '#999',
   },
 });

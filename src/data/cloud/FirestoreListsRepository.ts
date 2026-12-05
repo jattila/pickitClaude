@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   orderBy,
   query,
@@ -11,13 +12,16 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type DocumentSnapshot,
   type QueryDocumentSnapshot,
 } from '@react-native-firebase/firestore';
 import { firestore, auth } from '../../services/firebase';
 import { watchDoc, watchQuery } from '../../services/firestoreWatch';
-import { normalizeName, toDisplayName, toItemId } from '../../services/normalize';
+import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
-import type { AddItemResult, CatalogEntry, ShoppingItem, ShoppingList } from '../types';
+import { CATEGORIES_SEEDED_ID, defaultCategories } from '../../config/defaultCategories';
+import { sortCategories } from '../../utils/sortCategories';
+import type { AddItemResult, CatalogEntry, Category, ShoppingItem, ShoppingList } from '../types';
 
 function requireUid(): string {
   const uid = auth.currentUser?.uid;
@@ -45,6 +49,7 @@ function toShoppingItem(listId: string, snap: QueryDocumentSnapshot<DocumentData
     normalizedName: data.normalizedName,
     quantity: data.quantity ?? null,
     favorite: data.favorite === true,
+    categoryId: data.categoryId ?? null,
     checked: !!data.checked,
     checkedBy: data.checkedBy ?? null,
     checkedByName: data.checkedByName ?? null,
@@ -53,6 +58,30 @@ function toShoppingItem(listId: string, snap: QueryDocumentSnapshot<DocumentData
     updatedAt: data.updatedAt,
   };
 }
+
+function toCategory(snap: QueryDocumentSnapshot<DocumentData>): Category {
+  const data = snap.data();
+  return { id: snap.id, name: data.name, order: data.order ?? 0, createdAt: data.createdAt ?? 0 };
+}
+
+/**
+ * Starts a write without waiting for the server to confirm it.
+ *
+ * Firestore applies a write to this device at once and the listeners see it
+ * straight away, but the promise only settles when the server answers — which
+ * offline is never. Category edits are made from dialogs that wait on them, so
+ * waiting for the server would leave them hanging with no connection.
+ */
+function writeLocally(write: Promise<unknown>, what: string): void {
+  write.catch((error) => {
+    if (__DEV__) console.warn(`[firestore] ${what} failed:`, error?.code, error?.message);
+  });
+}
+
+/** Scopes whose defaults are known to be in place, so each is checked once a session. */
+const seededScopes = new Set<string>();
+/** Checks under way, so screens mounting together share one instead of each writing the set. */
+const seedingScopes = new Map<string, Promise<void>>();
 
 /** Registered-user repository backed by Firestore. M2 scope: personal (non-group) lists only. */
 class FirestoreListsRepositoryImpl implements ListsRepository {
@@ -205,19 +234,39 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     return watchQuery(q, (snap) => snap.docs.map((d) => toShoppingItem(listId, d)), onChange, []);
   }
 
-  async addItem(listId: string, rawName: string, quantity: string | null = null): Promise<AddItemResult> {
+  async addItem(
+    listId: string,
+    rawName: string,
+    quantity: string | null = null,
+    categoryId: string | null = null
+  ): Promise<AddItemResult> {
     const trimmed = toDisplayName(rawName);
-    const { normalizedName, id } = toItemId(trimmed);
+    const { normalizedName, id: slugId } = toItemId(trimmed);
     const now = Date.now();
-    const itemRef = doc(firestore, 'lists', listId, 'items', id);
+    const items = collection(firestore, 'lists', listId, 'items');
 
-    // getDoc() throws while offline unless this exact doc is already cached
-    // (a brand-new item never is), so treat a failure as "not found" and fall
-    // through to the write. Callers screen for already-present items against
-    // the live items listener first (see useItemsPanel), and that data *is*
-    // cache-backed offline — so this check is a backstop, not the guard.
-    const existingSnap = await getDoc(itemRef).catch(() => null);
-    if (existingSnap?.exists()) {
+    const key = nameKey(trimmed);
+    const slugRef = doc(items, slugId);
+
+    // A product is found by its name, not its id (see nameKey). The query is
+    // answered from the cache while offline, and the list's items listener
+    // keeps that cache full — but callers screen against the live items first
+    // anyway (see useItemsPanel), so this is a backstop, not the guard.
+    const sameFolded = await getDocs(query(items, where('normalizedName', '==', normalizedName))).catch(
+      () => null
+    );
+    let existingSnap: DocumentSnapshot<DocumentData> | undefined = sameFolded?.docs.find(
+      (d) => nameKey((d.data() as DocumentData).name ?? '') === key
+    );
+    // getDoc() throws while offline unless the doc is cached, so a failure
+    // reads as "nothing there".
+    const slugSnap = existingSnap ? null : await getDoc(slugRef).catch(() => null);
+    const slugName = slugSnap?.exists() ? (slugSnap.data() as DocumentData).name : undefined;
+    if (!existingSnap && typeof slugName === 'string' && nameKey(slugName) === key) {
+      existingSnap = slugSnap!;
+    }
+
+    if (existingSnap) {
       const data = existingSnap.data() as DocumentData;
       // A doc missing the fields the items query orders by is invisible in the
       // list, yet still blocks re-adding it — re-adding is the only way a user
@@ -229,6 +278,15 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
       }
     }
 
+    // New products keep the accent-free slug as their id while it is free, so
+    // two phones adding the same thing offline still land on one document.
+    // A second spelling ("viz" beside "víz") gets a generated id. A doc at the
+    // slug with no name at all is one of the broken ones above, and is
+    // rewritten in place.
+    const itemRef =
+      existingSnap?.ref ?? (typeof slugName === 'string' && nameKey(slugName) !== key ? doc(items) : slugRef);
+    const id = itemRef.id;
+
     const uid = requireUid();
     // Every field must be written, including the initial checked-state: the
     // items query orders by `checked` and `createdAt`, and Firestore drops
@@ -239,6 +297,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
       normalizedName,
       quantity,
       favorite: false,
+      categoryId,
       checked: false,
       checkedBy: null,
       checkedByName: null,
@@ -257,6 +316,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
       normalizedName,
       quantity,
       favorite: false,
+      categoryId,
       checked: false,
       checkedBy: null,
       checkedByName: null,
@@ -269,43 +329,24 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
 
   async renameItem(listId: string, itemId: string, newName: string): Promise<void> {
     const trimmed = toDisplayName(newName);
-    const { normalizedName, id: newId } = toItemId(trimmed);
-    const now = Date.now();
-    const oldRef = doc(firestore, 'lists', listId, 'items', itemId);
+    const normalizedName = normalizeName(trimmed);
+    const items = collection(firestore, 'lists', listId, 'items');
 
-    if (newId === itemId) {
-      await updateDoc(oldRef, { name: trimmed, normalizedName, updatedAt: now });
-      return;
-    }
+    // Renamed in place: ids are storage keys, not names (see nameKey), so
+    // there is nothing to move and no field to lose on the way. Only another
+    // item already called exactly this blocks it; a spelling that differs in
+    // its accents is a different name.
+    const sameFolded = await getDocs(query(items, where('normalizedName', '==', normalizedName))).catch(
+      () => null
+    );
+    const taken = sameFolded?.docs.some(
+      (d) => d.id !== itemId && nameKey((d.data() as DocumentData).name ?? '') === nameKey(trimmed)
+    );
+    if (taken) throw new Error('Már van ilyen nevű tétel ezen a listán.');
 
-    const newRef = doc(firestore, 'lists', listId, 'items', newId);
-
-    // The item being renamed is already visible on-screen, so it's normally
-    // cached from the active items listener even offline; the *target* name's
-    // doc usually isn't, so that getDoc() is the one likely to throw offline —
-    // treat that as "can't confirm a collision" rather than blocking the rename.
-    const existingSnap = await getDoc(oldRef).catch(() => null);
-    if (!existingSnap?.exists()) throw new Error('A tétel jelenleg nem érhető el az átnevezéshez.');
-
-    const collisionExists = await getDoc(newRef)
-      .then((snap) => snap.exists())
-      .catch(() => false);
-    if (collisionExists) throw new Error('Már van ilyen nevű tétel ezen a listán.');
-
-    const data = existingSnap.data() as DocumentData;
-    const batch = writeBatch(firestore);
-    batch.delete(oldRef);
-    batch.set(newRef, { ...data, name: trimmed, normalizedName, updatedAt: now });
-    await batch.commit();
-
-    // The delete + create pair re-triggers the catalog/counter functions, so
-    // the new name lands in the catalog on its own. The old entry has to go
-    // explicitly: it only ever got there because of this item, and renaming
-    // says it was wrong — left alone it would go on offering the mistake as a
-    // suggestion forever. Best-effort, since the rename itself already
-    // succeeded and must not be reported as failed over a stale suggestion.
-    const catalog = await this.catalogCollectionForList(listId).catch(() => null);
-    if (catalog) await deleteDoc(doc(catalog, itemId)).catch(() => undefined);
+    // The onItemUpdated trigger carries the catalog entry across to the new
+    // name.
+    await updateDoc(doc(items, itemId), { name: trimmed, normalizedName, updatedAt: Date.now() });
   }
 
   async setItemQuantity(listId: string, itemId: string, quantity: string | null): Promise<void> {
@@ -318,6 +359,15 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
   async setItemFavorite(listId: string, itemId: string, favorite: boolean): Promise<void> {
     await updateDoc(doc(firestore, 'lists', listId, 'items', itemId), {
       favorite,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async setItemCategory(listId: string, itemId: string, categoryId: string | null): Promise<void> {
+    // The catalog remembers it through the onItemUpdated trigger, which knows
+    // which scope's catalog the list feeds.
+    await updateDoc(doc(firestore, 'lists', listId, 'items', itemId), {
+      categoryId,
       updatedAt: Date.now(),
     });
   }
@@ -364,17 +414,6 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     }
   }
 
-  /** Resolves whether a list feeds the group catalog or the owner's personal one. */
-  private async catalogCollectionForList(listId: string | null) {
-    const uid = requireUid();
-    if (!listId) return collection(firestore, 'users', uid, 'catalog');
-    const listSnap = await getDoc(doc(firestore, 'lists', listId));
-    const groupId = listSnap.exists() ? ((listSnap.data() as DocumentData).groupId ?? null) : null;
-    return groupId
-      ? collection(firestore, 'groups', groupId, 'catalog')
-      : collection(firestore, 'users', uid, 'catalog');
-  }
-
   /** Resolves a catalog scope directly — the editor isn't tied to any one list. */
   private catalogCollectionForScope(groupId: string | null) {
     const uid = requireUid();
@@ -395,37 +434,125 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
         usageCount: data.usageCount,
         lastUsedAt: data.lastUsedAt,
         createdAt: data.createdAt,
+        categoryId: data.categoryId ?? null,
       } as CatalogEntry;
     });
   }
 
   async renameCatalogEntry(groupId: string | null, catalogId: string, newName: string): Promise<void> {
     const trimmed = toDisplayName(newName);
-    const { normalizedName, id: newId } = toItemId(trimmed);
+    const normalizedName = normalizeName(trimmed);
     const coll = this.catalogCollectionForScope(groupId);
-    const oldRef = doc(coll, catalogId);
 
-    if (newId === catalogId) {
-      await updateDoc(oldRef, { name: trimmed, normalizedName });
-      return;
-    }
+    // In place, like an item: the id is not the name (see nameKey).
+    const sameFolded = await getDocs(query(coll, where('normalizedName', '==', normalizedName)));
+    const taken = sameFolded.docs.some(
+      (d) => d.id !== catalogId && nameKey((d.data() as DocumentData).name ?? '') === nameKey(trimmed)
+    );
+    if (taken) throw new Error('Már van ilyen nevű termék a katalógusban.');
 
-    const newRef = doc(coll, newId);
-    const [existing, collision] = await Promise.all([getDoc(oldRef), getDoc(newRef)]);
-    if (collision.exists()) throw new Error('Már van ilyen nevű termék a katalógusban.');
-    if (!existing.exists()) throw new Error('A termék már nem létezik a katalógusban.');
-
-    const data = existing.data() as DocumentData;
-    const batch = writeBatch(firestore);
-    batch.delete(oldRef);
-    batch.set(newRef, { ...data, name: trimmed, normalizedName });
-    await batch.commit();
+    const ref = doc(coll, catalogId);
+    if (!(await getDoc(ref)).exists()) throw new Error('A termék már nem létezik a katalógusban.');
+    await updateDoc(ref, { name: trimmed, normalizedName });
   }
 
   async deleteCatalogEntry(groupId: string | null, catalogId: string): Promise<void> {
     await deleteDoc(doc(this.catalogCollectionForScope(groupId), catalogId));
   }
 
+  private categoriesCollection(groupId: string | null) {
+    return groupId
+      ? collection(firestore, 'groups', groupId, 'categories')
+      : collection(firestore, 'users', requireUid(), 'categories');
+  }
+
+  subscribeCategories(groupId: string | null, onChange: (categories: Category[]) => void): () => void {
+    return watchQuery(
+      this.categoriesCollection(groupId),
+      (snap) =>
+        sortCategories(snap.docs.filter((d) => d.id !== CATEGORIES_SEEDED_ID).map((d) => toCategory(d))),
+      onChange,
+      []
+    );
+  }
+
+  ensureDefaultCategories(groupId: string | null): Promise<void> {
+    const scopeKey = groupId ?? `user:${requireUid()}`;
+    if (seededScopes.has(scopeKey)) return Promise.resolve();
+    let pending = seedingScopes.get(scopeKey);
+    if (!pending) {
+      pending = this.seedDefaultCategories(groupId, scopeKey).finally(() => {
+        seedingScopes.delete(scopeKey);
+      });
+      seedingScopes.set(scopeKey, pending);
+    }
+    return pending;
+  }
+
+  private async seedDefaultCategories(groupId: string | null, scopeKey: string): Promise<void> {
+    const coll = this.categoriesCollection(groupId);
+    const markerRef = doc(coll, CATEGORIES_SEEDED_ID);
+    // From the server, never the cache: an empty cache says nothing about
+    // whether the defaults were written, and writing them again over a set
+    // someone has since edited would undo their edits. Offline this throws,
+    // and the next screen that needs categories tries again.
+    const marker = await getDocFromServer(markerRef).catch(() => null);
+    if (!marker) return;
+    if (marker.exists()) {
+      seededScopes.add(scopeKey);
+      return;
+    }
+    const now = Date.now();
+    const batch = writeBatch(firestore);
+    for (const category of defaultCategories()) {
+      batch.set(doc(coll, category.id), { name: category.name, order: category.order, createdAt: now });
+    }
+    batch.set(markerRef, { seededAt: now });
+    await batch.commit();
+    seededScopes.add(scopeKey);
+  }
+
+  async createCategory(groupId: string | null, name: string, order: number): Promise<Category> {
+    const trimmed = name.trim();
+    const { normalizedName, id: baseId } = toItemId(trimmed);
+    const coll = this.categoriesCollection(groupId);
+    // The categories are being watched, so this is normally answered from the
+    // cache even offline; if it cannot be answered, assume the slug is free.
+    const existing = await getDoc(doc(coll, baseId)).catch(() => null);
+    let id = baseId;
+    if (existing?.exists()) {
+      if (normalizeName((existing.data() as DocumentData).name ?? '') === normalizedName) {
+        throw new Error('Már van ilyen nevű kategória.');
+      }
+      // Taken by a category since renamed to something else.
+      id = `${baseId}-${Date.now().toString(36)}`;
+    }
+    const category: Category = { id, name: trimmed, order, createdAt: Date.now() };
+    writeLocally(
+      setDoc(doc(coll, id), { name: category.name, order: category.order, createdAt: category.createdAt }),
+      'create category'
+    );
+    return category;
+  }
+
+  async renameCategory(groupId: string | null, categoryId: string, name: string): Promise<void> {
+    writeLocally(
+      updateDoc(doc(this.categoriesCollection(groupId), categoryId), { name: name.trim() }),
+      'rename category'
+    );
+  }
+
+  async deleteCategory(groupId: string | null, categoryId: string): Promise<void> {
+    writeLocally(deleteDoc(doc(this.categoriesCollection(groupId), categoryId)), 'delete category');
+  }
+
+  async setCategoryOrders(groupId: string | null, orders: { id: string; order: number }[]): Promise<void> {
+    if (orders.length === 0) return;
+    const coll = this.categoriesCollection(groupId);
+    const batch = writeBatch(firestore);
+    for (const { id, order } of orders) batch.update(doc(coll, id), { order });
+    writeLocally(batch.commit(), 'reorder categories');
+  }
 }
 
 export const FirestoreListsRepository: ListsRepository = new FirestoreListsRepositoryImpl();

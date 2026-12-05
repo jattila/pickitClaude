@@ -1,6 +1,6 @@
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { catalogDocForList } from './catalogPath';
+import { catalogCollectionForList, findCatalogEntry, newCatalogRef } from './catalogPath';
 import { recordPendingChange } from '../digest/pendingChanges';
 
 export const onItemUpdated = onDocumentUpdated('lists/{listId}/items/{itemId}', async (event) => {
@@ -26,14 +26,23 @@ export const onItemUpdated = onDocumentUpdated('lists/{listId}/items/{itemId}', 
   }
   await listRef.update(updates);
 
-  // In-place rename (same id, changed casing/name) — refresh the catalog label.
-  if (before.name !== after.name) {
+  // A rename carries the product's catalog entry across to the new name; a
+  // category picked for the item becomes the one the product is offered with
+  // next time. "No category" chosen here is deliberate, so it is remembered too.
+  const renamed = before.name !== after.name;
+  const recategorized = (before.categoryId ?? null) !== (after.categoryId ?? null);
+  if (renamed || recategorized) {
     const listSnap = await listRef.get();
     if (listSnap.exists) {
-      await catalogDocForList(listSnap.data()!, itemId).set(
-        { name: after.name, normalizedName: after.normalizedName, lastUsedAt: now },
-        { merge: true }
-      );
+      const catalog = catalogCollectionForList(listSnap.data()!);
+      if (renamed) {
+        await renameInCatalog(catalog, before, after, itemId, now);
+      } else {
+        // Left alone if the product was taken out of the catalog: bringing it
+        // back with nothing in it but a category would help no one.
+        const entry = await findCatalogEntry(catalog, after.name, after.normalizedName);
+        if (entry) await entry.ref.update({ categoryId: after.categoryId ?? null });
+      }
     }
   }
 
@@ -53,3 +62,42 @@ export const onItemUpdated = onDocumentUpdated('lists/{listId}/items/{itemId}', 
     }
   }
 });
+
+/**
+ * A rename says the old name was wrong, so its entry does not stay behind as a
+ * suggestion: it becomes the new name's, or gives way to the entry the new
+ * name already has.
+ */
+async function renameInCatalog(
+  catalog: FirebaseFirestore.CollectionReference,
+  before: FirebaseFirestore.DocumentData,
+  after: FirebaseFirestore.DocumentData,
+  itemId: string,
+  now: number
+) {
+  const category = typeof after.categoryId === 'string' ? { categoryId: after.categoryId } : {};
+  const [oldEntry, newEntry] = await Promise.all([
+    findCatalogEntry(catalog, before.name, before.normalizedName),
+    findCatalogEntry(catalog, after.name, after.normalizedName),
+  ]);
+  if (newEntry) {
+    if (oldEntry && oldEntry.id !== newEntry.id) await oldEntry.ref.delete();
+    await newEntry.ref.update({ name: after.name, lastUsedAt: now, ...category });
+  } else if (oldEntry) {
+    await oldEntry.ref.update({
+      name: after.name,
+      normalizedName: after.normalizedName,
+      lastUsedAt: now,
+      ...category,
+    });
+  } else {
+    await (await newCatalogRef(catalog, itemId)).set({
+      name: after.name,
+      normalizedName: after.normalizedName,
+      usageCount: 1,
+      lastUsedAt: now,
+      createdAt: now,
+      ...category,
+    });
+  }
+}
