@@ -45,6 +45,16 @@ interface SimilarPrompt {
 }
 
 /**
+ * A bought item typed in again, and what was typed with it: putting it back is
+ * how you say you need it again, and the amount may well be new.
+ */
+interface RestorePrompt {
+  item: ShoppingItem;
+  quantity: string | null;
+  pickedCategoryId: string | null;
+}
+
+/**
  * Shared logic behind an items list + quick-add input: sections, the
  * scroll-to-newly-added-item behavior, and the rename/delete/restore dialogs.
  * Used by both the list detail screen and the overview screen's quick-add panel.
@@ -79,7 +89,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     createCategory,
   } = useCategories(list?.groupId ?? null, !listId || !!list);
 
-  const [pendingRestoreConfirm, setPendingRestoreConfirm] = useState<ShoppingItem | null>(null);
+  const [pendingRestoreConfirm, setPendingRestoreConfirm] = useState<RestorePrompt | null>(null);
   const [renamingItem, setRenamingItem] = useState<ShoppingItem | null>(null);
   const [quantityItem, setQuantityItem] = useState<ShoppingItem | null>(null);
   const [deletingItem, setDeletingItem] = useState<ShoppingItem | null>(null);
@@ -102,6 +112,21 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     categoryId && categoriesById.has(categoryId) ? categoryId : null;
 
   /**
+   * Puts a bought item back with what was typed alongside its name. Nothing
+   * typed keeps the amount and section it had: restoring alone never clears
+   * them.
+   */
+  const restoreWith = ({ item, quantity, pickedCategoryId }: RestorePrompt) => {
+    restoreItem(item.id).catch(() => undefined);
+    if (quantity && quantity !== item.quantity) {
+      setItemQuantity(item.id, quantity).catch(() => undefined);
+    }
+    if (pickedCategoryId && pickedCategoryId !== item.categoryId) {
+      setItemCategory(item.id, pickedCategoryId).catch(() => undefined);
+    }
+  };
+
+  /**
    * Re-adding an item already on the list is how you'd naturally correct its
    * amount or its section, so honour what was given alongside it. Only a
    * category picked here, though: the remembered one is the same suggestion
@@ -113,7 +138,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     pickedCategoryId: string | null
   ) => {
     if (item.checked) {
-      setPendingRestoreConfirm(item);
+      setPendingRestoreConfirm({ item, quantity, pickedCategoryId });
       return;
     }
     setScrollTargetKey(nameKey(item.name));
@@ -138,7 +163,9 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
       const { wasAlreadyChecked, item } = await repo.addItem(targetId, name, quantity, categoryId);
       if (wasAlreadyChecked) {
         setScrollTargetKey(null);
-        setPendingRestoreConfirm(item);
+        // `categoryId` here may be only the remembered one, which is not
+        // applied to an item already on the list (see addToExisting).
+        setPendingRestoreConfirm({ item, quantity, pickedCategoryId: null });
       }
     } catch (e: any) {
       // Fires from a Pressable's onPress, so an uncaught rejection here would
@@ -203,7 +230,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     if (!prompt) return;
     const { match, quantity, pickedCategoryId } = prompt;
     if (match.kind === 'item') {
-      if (match.item.checked) restoreItem(match.item.id).catch(() => undefined);
+      if (match.item.checked) restoreWith({ item: match.item, quantity, pickedCategoryId });
       else addToExisting(match.item, quantity, pickedCategoryId);
       return;
     }
@@ -345,13 +372,13 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
       <ConfirmDialog
         visible={!!pendingRestoreConfirm}
         title="Ezt már megvették"
-        message={`"${pendingRestoreConfirm?.name}" már be van jelölve mint megvéve${
-          pendingRestoreConfirm?.checkedByName ? ` (${pendingRestoreConfirm.checkedByName})` : ''
+        message={`"${pendingRestoreConfirm?.item.name}" már be van jelölve mint megvéve${
+          pendingRestoreConfirm?.item.checkedByName ? ` (${pendingRestoreConfirm.item.checkedByName})` : ''
         }. Visszateszed a listára?`}
         confirmLabel="Visszateszem"
         onCancel={() => setPendingRestoreConfirm(null)}
         onConfirm={() => {
-          if (pendingRestoreConfirm) restoreItem(pendingRestoreConfirm.id);
+          if (pendingRestoreConfirm) restoreWith(pendingRestoreConfirm);
           setPendingRestoreConfirm(null);
         }}
       />
