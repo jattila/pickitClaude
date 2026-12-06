@@ -198,6 +198,20 @@ npx eas-cli fingerprint:compare    # ⚙
 
 Ha eltér, az update **némán senkihez nem jut el** — ilyenkor új build kell.
 
+A helyi fingerprint (a fejlesztői `APP_VARIANT` nélkül, különben a dev buildét adja):
+
+```bash
+env -u APP_VARIANT npx expo-updates runtimeversion:resolve --platform ios
+```
+
+**Kiadott production buildek:**
+
+| Platform | Build | Fingerprint | Megjegyzés |
+|---|---|---|---|
+| iOS | 18 | `27de14c3…` | boltok nélkül, OTA-val már nem frissül |
+| Android | 11 | `9506c4ca…` | boltok nélkül, OTA-val már nem frissül |
+| iOS | 19 | `6436262eaebe16aeb37f24c44644241afb19dc1c` | boltok, `react-native-svg` (2026-12-05) |
+
 ## 14. Adatok törlése 🔒
 
 A sorrend számít, különben az app visszaírja magát.
