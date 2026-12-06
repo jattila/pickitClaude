@@ -71,13 +71,14 @@ interface UiState {
   busy: { id: number; label: string } | null;
   setBusy: (busy: { id: number; label: string } | null) => void;
   /**
-   * The shop each list is narrowed down to, by list id; a list missing here
-   * shows everything. Kept here rather than in the screen so it survives
-   * leaving the list and coming back, but not a restart: it is about the shop
-   * you are standing in now.
+   * The shops each list is narrowed down to, by list id: store ids, plus
+   * NO_STORE_KEY for the items with none. A list missing here shows
+   * everything. Kept here rather than in the screen so it survives leaving the
+   * list and coming back, but not a restart: it is about the shops you are
+   * going to now.
    */
-  storeFilters: Record<string, string>;
-  setStoreFilter: (listId: string, storeId: string | null) => void;
+  storeFilters: Record<string, string[]>;
+  setStoreFilter: (listId: string, keys: string[]) => void;
 }
 
 /** Drives the global hamburger-menu overlay mounted once in the root layout. */
@@ -105,10 +106,10 @@ export const useUiStore = create<UiState>((set) => ({
   busy: null,
   setBusy: (busy) => set({ busy }),
   storeFilters: {},
-  setStoreFilter: (listId, storeId) =>
+  setStoreFilter: (listId, keys) =>
     set((state) => {
       const next = { ...state.storeFilters };
-      if (storeId) next[listId] = storeId;
+      if (keys.length > 0) next[listId] = keys;
       else delete next[listId];
       return { storeFilters: next };
     }),

@@ -42,7 +42,7 @@ const TEXTS: Record<
     placeholder: 'pl. Príma, piac',
     renameTitle: 'Bolt átnevezése',
     deleteTitle: 'Bolt törlése',
-    deleteMessage: (name) => `Biztosan törlöd: „${name}”? Az ide sorolt tételek bolt nélküliek lesznek.`,
+    deleteMessage: (name) => `Biztosan törlöd: „${name}”? Az ide sorolt tételek a „Bárhol” alá kerülnek.`,
   },
 };
 

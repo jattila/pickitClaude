@@ -18,6 +18,13 @@ export type TagKind = 'categories' | 'stores';
  */
 export const TAGS_SEEDED_ID = '_seeded';
 
+/**
+ * The shop filter's key for "Bárhol": the items with no shop (or one since
+ * deleted), kept among the store ids it filters by. Underscored for the same
+ * reason as TAGS_SEEDED_ID: no store id can be it.
+ */
+export const NO_STORE_KEY = '_none';
+
 interface TagKindConfig {
   defaults: () => { id: string; name: string; order: number }[];
   /**

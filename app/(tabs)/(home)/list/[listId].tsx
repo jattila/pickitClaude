@@ -99,7 +99,7 @@ export default function ListDetailScreen() {
         {sections.length === 0 ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyText}>
-              {storeFilterActive ? 'Ebben a boltban nincs több teendő.' : 'Még nincs tétel ezen a listán.'}
+              {storeFilterActive ? 'A kiválasztott boltokban nincs több teendő.' : 'Még nincs tétel ezen a listán.'}
             </Text>
           </View>
         ) : (

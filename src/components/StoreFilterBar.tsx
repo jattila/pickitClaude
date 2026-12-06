@@ -1,5 +1,8 @@
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { StoreIcon } from './StoreIcon';
+import { NO_STORE_KEY } from '../config/tags';
 import type { Store } from '../data/types';
 
 export interface StoreFilterOption {
@@ -10,19 +13,50 @@ export interface StoreFilterOption {
 
 interface StoreFilterBarProps {
   options: StoreFilterOption[];
+  /** Active items with no shop, for "Bárhol". */
+  noStoreCount: number;
   /** Every active item, for "Mind". */
   allCount: number;
-  /** The shop being shown, or null for all of them. */
-  selectedId: string | null;
-  onSelect: (storeId: string | null) => void;
+  /** The keys switched on: store ids and NO_STORE_KEY. None shows everything. */
+  selected: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  onClear: () => void;
 }
 
 /**
- * The shops this list has something to buy at, to narrow it down to one while
- * standing in it. Items with no shop can be bought anywhere, so they stay in
- * view whichever is picked.
+ * The shops this list has something to buy at, to narrow it down to the ones
+ * on today's route. Each chip switches on and off, "Bárhol" (the items with no
+ * shop) included; with none on, the whole list shows. Which switch drags which
+ * along is the caller's business.
  */
-export function StoreFilterBar({ options, allCount, selectedId, onSelect }: StoreFilterBarProps) {
+export function StoreFilterBar({
+  options,
+  noStoreCount,
+  allCount,
+  selected,
+  onToggle,
+  onClear,
+}: StoreFilterBarProps) {
+  const nothingSelected = selected.size === 0;
+
+  const toggleChip = (key: string, icon: ReactNode, label: string, count: number) => {
+    const on = selected.has(key);
+    return (
+      <Pressable
+        key={key}
+        style={[styles.chip, on && styles.chipSelected]}
+        onPress={() => onToggle(key)}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: on }}
+        accessibilityLabel={`${label}, ${count} tétel`}
+      >
+        {icon}
+        <Text style={[styles.label, on && styles.labelSelected]}>{label}</Text>
+        <Text style={styles.count}>{count}</Text>
+      </Pressable>
+    );
+  };
+
   return (
     <ScrollView
       horizontal
@@ -32,31 +66,23 @@ export function StoreFilterBar({ options, allCount, selectedId, onSelect }: Stor
       keyboardShouldPersistTaps="handled"
     >
       <Pressable
-        style={[styles.chip, selectedId === null && styles.chipSelected]}
-        onPress={() => onSelect(null)}
+        style={[styles.chip, nothingSelected && styles.chipSelected]}
+        onPress={onClear}
         accessibilityRole="button"
-        accessibilityState={{ selected: selectedId === null }}
+        accessibilityState={{ selected: nothingSelected }}
       >
-        <Text style={[styles.label, selectedId === null && styles.labelSelected]}>Mind</Text>
+        <Text style={[styles.label, nothingSelected && styles.labelSelected]}>Mind</Text>
         <Text style={styles.count}>{allCount}</Text>
       </Pressable>
-      {options.map(({ store, count }) => {
-        const selected = store.id === selectedId;
-        return (
-          <Pressable
-            key={store.id}
-            style={[styles.chip, selected && styles.chipSelected]}
-            onPress={() => onSelect(selected ? null : store.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            accessibilityLabel={`${store.name}, ${count} tétel`}
-          >
-            <StoreIcon store={store} size={20} />
-            <Text style={[styles.label, selected && styles.labelSelected]}>{store.name}</Text>
-            <Text style={styles.count}>{count}</Text>
-          </Pressable>
-        );
-      })}
+      {toggleChip(
+        NO_STORE_KEY,
+        <Ionicons name="storefront-outline" size={18} color="#999" />,
+        'Bárhol',
+        noStoreCount
+      )}
+      {options.map(({ store, count }) =>
+        toggleChip(store.id, <StoreIcon store={store} size={20} />, store.name, count)
+      )}
     </ScrollView>
   );
 }

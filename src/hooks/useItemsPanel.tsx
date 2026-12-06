@@ -16,6 +16,7 @@ import { PickerDialog } from '../components/PickerDialog';
 import { RecentPurchaseBanner } from '../components/RecentPurchaseBanner';
 import { StoreIcon } from '../components/StoreIcon';
 import { StoreFilterBar } from '../components/StoreFilterBar';
+import { NO_STORE_KEY } from '../config/tags';
 import type { TagKind } from '../config/tags';
 import type { CatalogEntry, ShoppingItem } from '../data/types';
 import type { CatalogMatch } from '../components/ItemNameInput';
@@ -62,8 +63,8 @@ const PICKER_TEXTS: Record<
   },
   stores: {
     title: 'Bolt',
-    none: 'Bolt nélkül',
-    noneHint: 'Bárhol megvehető',
+    none: 'Bárhol',
+    noneHint: 'Nincs megadva bolt',
     create: '+ Új bolt…',
     newTitle: 'Új bolt',
     placeholder: 'pl. Príma, piac',
@@ -168,6 +169,22 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
   const storeExists = (storeId: string | null | undefined) =>
     storeId && storesById.has(storeId) ? storeId : null;
 
+  /** The filter's keys still meaning something: deleted shops drop out. */
+  const liveFilterKeys = (keys: string[] | undefined) =>
+    (keys ?? []).filter((key) => key === NO_STORE_KEY || storeExists(key));
+
+  /**
+   * Switches an item's shop on in the filter, so what was just added does not
+   * vanish the moment it lands. Read from the store rather than this render,
+   * since it runs after an await.
+   */
+  const revealInFilter = (storeId: string | null) => {
+    if (!listId) return;
+    const keys = liveFilterKeys(useUiStore.getState().storeFilters[listId]);
+    const key = storeExists(storeId) ?? NO_STORE_KEY;
+    if (keys.length > 0 && !keys.includes(key)) setStoreFilter(listId, [...keys, key]);
+  };
+
   /** Moves an item into what was picked beside the input, where that differs. */
   const applyPicked = (item: ShoppingItem, picked: Picked) => {
     if (picked.categoryId && picked.categoryId !== item.categoryId) {
@@ -184,6 +201,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
    * clears them.
    */
   const restoreWith = ({ item, quantity, picked }: RestorePrompt) => {
+    revealInFilter(picked.storeId ?? item.storeId);
     restoreItem(item.id).catch(() => undefined);
     if (quantity && quantity !== item.quantity) {
       setItemQuantity(item.id, quantity).catch(() => undefined);
@@ -203,6 +221,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
       return;
     }
     setScrollTargetKey(nameKey(item.name));
+    revealInFilter(picked.storeId ?? item.storeId);
     try {
       applyPicked(item, picked);
       if (quantity) await setItemQuantity(item.id, quantity);
@@ -225,6 +244,8 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
         // `tags` here may be only the remembered ones, which are not applied
         // to an item already on the list (see addToExisting).
         setPendingRestoreConfirm({ item, quantity, picked: NOTHING_PICKED });
+      } else {
+        revealInFilter(tags.storeId);
       }
     } catch (e: any) {
       // Fires from a Pressable's onPress, so an uncaught rejection here would
@@ -325,12 +346,12 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     return `„${item.name}” már megvéve${by}. A beírt „${name}” ugyanaz? Ha igen, visszateszem a listára.`;
   })();
 
-  // The shop the list is narrowed down to, while it still exists. Items with
-  // no shop, or one since deleted, can be bought anywhere, so they stay.
-  const storeFilter = listId ? storeExists(storeFilters[listId]) : null;
-  const shownActiveItems = storeFilter
-    ? activeItems.filter((item) => !storeExists(item.storeId) || item.storeId === storeFilter)
-    : activeItems;
+  // The shops the list is narrowed down to, those still existing. An item
+  // with no shop, or one since deleted, falls under "Bárhol".
+  const storeFilter = new Set(listId ? liveFilterKeys(storeFilters[listId]) : []);
+  const filterKeyOf = (item: ShoppingItem) => storeExists(item.storeId) ?? NO_STORE_KEY;
+  const shownActiveItems =
+    storeFilter.size > 0 ? activeItems.filter((item) => storeFilter.has(filterKeyOf(item))) : activeItems;
 
   // The row to scroll to, once the item with that name is on screen.
   const scrollTargetId = scrollTargetKey
@@ -585,23 +606,50 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     </>
   );
 
-  // The shops with something left to buy, and the one picked even once it
-  // has nothing left, so it does not vanish from under the finger. No bar at
-  // all while nothing on the list has a shop.
+  // The shops with something left to buy, and those switched on even once
+  // they have nothing left, so they do not vanish from under the finger. No
+  // bar at all while nothing on the list has a shop and nothing is on.
   const storeFilterOptions = stores
     .map((store) => ({ store, count: activeItems.filter((item) => item.storeId === store.id).length }))
-    .filter(({ store, count }) => count > 0 || store.id === storeFilter);
+    .filter(({ store, count }) => count > 0 || storeFilter.has(store.id));
+  const noStoreCount = activeItems.filter((item) => filterKeyOf(item) === NO_STORE_KEY).length;
+  const changeStoreFilter = (keys: string[]) => {
+    if (!listId) return;
+    // A pending scroll would otherwise fire whenever its row turns up.
+    setScrollTargetKey(null);
+    setStoreFilter(listId, keys);
+  };
+  const hasStore = (keys: Iterable<string>) => [...keys].some((key) => key !== NO_STORE_KEY);
+  /**
+   * "Bárhol" is a plain switch. The first shop switched on brings it along,
+   * since narrowing down to a shop should not hide the milk and bread that
+   * can be bought there too; switched off after that, it stays off. The last
+   * shop switched off clears the filter, "Bárhol" included: what it was
+   * brought along for has gone.
+   */
+  const toggleStoreFilter = (key: string) => {
+    if (key === NO_STORE_KEY) {
+      changeStoreFilter(
+        storeFilter.has(key) ? [...storeFilter].filter((k) => k !== key) : [...storeFilter, key]
+      );
+    } else if (storeFilter.has(key)) {
+      const rest = [...storeFilter].filter((k) => k !== key);
+      changeStoreFilter(hasStore(rest) ? rest : []);
+    } else if (!hasStore(storeFilter)) {
+      changeStoreFilter([NO_STORE_KEY, key]);
+    } else {
+      changeStoreFilter([...storeFilter, key]);
+    }
+  };
   const storeFilterBar =
-    listId && storeFilterOptions.length > 0 ? (
+    listId && (storeFilterOptions.length > 0 || storeFilter.size > 0) ? (
       <StoreFilterBar
         options={storeFilterOptions}
+        noStoreCount={noStoreCount}
         allCount={activeItems.length}
-        selectedId={storeFilter}
-        onSelect={(storeId) => {
-          // A pending scroll would otherwise fire whenever its row turns up.
-          setScrollTargetKey(null);
-          setStoreFilter(listId, storeId);
-        }}
+        selected={storeFilter}
+        onToggle={toggleStoreFilter}
+        onClear={() => changeStoreFilter([])}
       />
     ) : null;
 
@@ -620,7 +668,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     /** The shop an item is to be bought at, if it still exists. */
     storeOf: (item: ShoppingItem) => (item.storeId ? (storesById.get(item.storeId) ?? null) : null),
     storeFilterBar,
-    storeFilterActive: storeFilter !== null,
+    storeFilterActive: storeFilter.size > 0,
     requestItemCategory: (item: ShoppingItem) =>
       setTagPicker({ tagKind: 'categories', target: { kind: 'item', item } }),
     requestItemStore: (item: ShoppingItem) =>

@@ -495,8 +495,9 @@ veszi a két írásmódot. Ez adatot nem ront el.
 
 **Döntés (2026-12-05):**
 - A tételhez a kategória mellett egy bolt is rendelhető, legfeljebb egy.
-- A lista fölötti sávban egy boltra szűrve csak az ott megveendő és a bolt nélküli
-  tételek maradnak.
+- A lista fölötti sávban egyszerre több bolt is bekapcsolható, és a bolt nélküli
+  tételeknek külön „Bárhol” kapcsolójuk van. Szűréskor csak a bekapcsoltak
+  tételei maradnak.
 - 12 alapbolt van: Aldi, Lidl, Tesco, Spar, Auchan, CBA, Coop, Roni, Interspar,
   Penny, dm, Rossmann. A készlet a kategóriákhoz hasonlóan bővíthető.
 
@@ -505,11 +506,32 @@ venni. A kategóriák szerinti csoportosítás közben is kell, mert a bolton be
 utat követi. Ha a boltok szerinti tagolás is erre kerülne, két szint fejléc lenne
 egymásba ágyazva egy telefonképernyőn.
 
-**A „bolt nélkül” azt jelenti, hogy bárhol megvehető:** a legtöbb tételt (tej,
-kenyér) bárhol meg lehet venni. Ezért szűréskor is látszanak, különben minden
-tételhez boltot kellene választani, hogy a szűrés használható legyen.
+**Több bolt, külön „Bárhol” kapcsoló (módosítva 2026-12-06):** eredetileg
+egyszerre egy boltra lehetett szűrni, és a bolt nélküli tételek mindig látszottak,
+mert azokat bárhol meg lehet venni. A felhasználó kérésére változott:
+- Egy útvonalon több bolt is van, ezért egyszerre több bolt bekapcsolható.
+- A bolt nélküli tételek is ki-be kapcsolhatók, mert van, aki csak a boltokhoz
+  kötött tételeket akarja látni. Ha semmi sincs bekapcsolva, minden látszik.
+- A kapcsoló neve „Bárhol”, nem „Bolt nélkül”, mert ezt jelenti: ezeket bárhol
+  meg lehet venni. A sávban rögtön a „Mind” után áll, és mindig látszik. A
+  tételek boltválasztójában is így hívják.
+- Az első bolt bekapcsolásakor a „Bárhol” magától bekapcsol. Egy boltra szűrve
+  a tej és a kenyér nem tűnhet el, hiszen ott is meg lehet venni. Ha valaki
+  ezután kikapcsolja, kikapcsolva marad, a következő bolt nem kapcsolja vissza.
+- Ha az utolsó bolt is kikapcsol, a szűrő kiürül, a „Bárhol”-lal együtt, mert
+  amiért bekapcsolt, az már nincs. Csak a „Bárhol” akkor marad bekapcsolva
+  egyedül, ha valaki a „Mind” állapotból közvetlenül arra koppint. Ha előbb a
+  „Bárhol”-t, aztán egy boltot kapcsol be, majd azt a boltot ki, a szűrő
+  szintén kiürül. Ez az egyszerűbb szabály ára: nem kell külön megjegyezni, hogy
+  a „Bárhol” magától vagy kézzel kapcsolt-e be.
+- A szűrés közben felvett vagy visszatett tétel boltját (vagy a „Bárhol”-t)
+  az app bekapcsolja. Különben a tétel a felvétel pillanatában eltűnne, és úgy
+  tűnne, mintha nem került volna fel. A ⋮ menüben máshova átrakott tétel viszont
+  eltűnik, mert ott ez a szándék.
+- A „Bárhol” kulcsa a szűrőben `NO_STORE_KEY` (`_none`). Ilyen azonosítójú
+  bolt nem lehet, mert a slugok nem kezdődnek aláhúzással.
 - A „Megvéve” rész szűréskor is teljes, mert az már a bevásárlás története.
-- Ha egy boltot törölnek, a hozzá rendelt tételek bolt nélküliek lesznek. A kód
+- Ha egy boltot törölnek, a hozzá rendelt tételek a „Bárhol” alá kerülnek. A kód
   ugyanúgy kezeli, mint a törölt kategóriát: a hivatkozás megmarad, de ismeretlen
   azonosítónak számít.
 
