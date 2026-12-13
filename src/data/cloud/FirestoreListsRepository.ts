@@ -17,6 +17,7 @@ import {
 } from '@react-native-firebase/firestore';
 import { firestore, auth } from '../../services/firebase';
 import { watchDoc, watchQuery } from '../../services/firestoreWatch';
+import { reportError } from '../../services/sentry';
 import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
 import { TAGS_SEEDED_ID, TAG_KINDS, type TagKind } from '../../config/tags';
@@ -81,9 +82,7 @@ function toTag(snap: QueryDocumentSnapshot<DocumentData>): ScopeTag {
  * waiting for the server would leave them hanging with no connection.
  */
 function writeLocally(write: Promise<unknown>, what: string): void {
-  write.catch((error) => {
-    if (__DEV__) console.warn(`[firestore] ${what} failed:`, error?.code, error?.message);
-  });
+  write.catch((error) => reportError(error, `firestore:${what}`));
 }
 
 /** Scopes whose defaults are known to be in place, so each is checked once a session. */
@@ -113,7 +112,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
       where('groupId', '==', null),
       orderBy('updatedAt', 'desc')
     );
-    return watchQuery(q, (snap) => snap.docs.map(toShoppingList), onChange, []);
+    return watchQuery('lists', q, (snap) => snap.docs.map(toShoppingList), onChange, []);
   }
 
   /**
@@ -221,6 +220,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
 
   subscribeListMeta(listId: string, onChange: (list: ShoppingList | null) => void): () => void {
     return watchDoc(
+      'list-meta',
       doc(firestore, 'lists', listId),
       (snap) => (snap.exists() ? toShoppingList(snap as QueryDocumentSnapshot<DocumentData>) : null),
       onChange,
@@ -239,7 +239,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
 
   subscribeItems(listId: string, onChange: (items: ShoppingItem[]) => void): () => void {
     const q = collection(firestore, 'lists', listId, 'items');
-    return watchQuery(q, (snap) => snap.docs.map((d) => toShoppingItem(listId, d)), onChange, []);
+    return watchQuery('items', q, (snap) => snap.docs.map((d) => toShoppingItem(listId, d)), onChange, []);
   }
 
   async addItem(listId: string, rawName: string, details: NewItemDetails = {}): Promise<AddItemResult> {
@@ -485,6 +485,7 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
 
   subscribeTags(kind: TagKind, groupId: string | null, onChange: (tags: ScopeTag[]) => void): () => void {
     return watchQuery(
+      `tags:${kind}`,
       this.tagsCollection(kind, groupId),
       (snap) => sortTags(snap.docs.filter((d) => d.id !== TAGS_SEEDED_ID).map((d) => toTag(d))),
       onChange,

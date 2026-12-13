@@ -60,7 +60,16 @@
           }
         }
       ],
-      "./plugins/withFirebaseStaticFramework"
+      "./plugins/withFirebaseStaticFramework",
+      [
+        "@sentry/react-native/expo",
+        {
+          "//": "Static values only: app config feeds the fingerprint, so anything read from the environment here would make local and EAS runtime versions disagree. The auth token comes from SENTRY_AUTH_TOKEN, never from here.",
+          "url": "https://de.sentry.io/",
+          "organization": "pickit-w9",
+          "project": "pickit"
+        }
+      ]
     ],
     "extra": {
       "router": {},

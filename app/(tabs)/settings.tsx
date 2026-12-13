@@ -19,6 +19,8 @@ import { deleteGroup, leaveGroup, renameGroup } from '../../src/services/groups'
 import { FirestoreListsRepository } from '../../src/data/cloud/FirestoreListsRepository';
 import { resetDeviceState } from '../../src/services/devReset';
 import { inviteCodeFromInput } from '../../src/utils/inviteMessage';
+import { appVersionLabel } from '../../src/utils/appVersion';
+import { sendBugReport, sendTestError } from '../../src/services/sentry';
 
 const WINDOW_OPTIONS = [
   { value: 15, label: '15 perc' },
@@ -52,6 +54,8 @@ export default function SettingsScreen() {
   const [leavingChoice, setLeavingChoice] = useState<ShoppingListChoice | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [reportingBug, setReportingBug] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const ownerOf = (choice: ShoppingListChoice) =>
     !!choice.groupId && groups.find((g) => g.id === choice.groupId)?.ownerId === user?.uid;
@@ -88,183 +92,206 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.sectionHeader}>Fiók</Text>
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.sectionHeader}>Fiók</Text>
 
-      {user ? (
-        <View style={styles.card}>
-          <Text style={styles.email}>{user.email}</Text>
-          {/* Signing out offline would strand the user: the local Firestore
-              cache is dropped with the session, any writes still queued would
-              go with it, and signing back in needs the network they don't
-              have. */}
-          {!isConnected ? (
-            <Text style={styles.hint}>
-              Nincs internetkapcsolat — kijelentkezni csak online lehet, különben a még nem
-              szinkronizált változtatásaid elvesznének, és visszalépni sem tudnál.
-            </Text>
-          ) : null}
-          <Pressable
-            style={[styles.button, !isConnected && styles.buttonDisabled]}
-            onPress={() => setConfirmingSignOut(true)}
-            disabled={!isConnected}
-          >
-            <Text style={styles.buttonLabel}>Kijelentkezés</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.guestText}>
-            Jelenleg vendégként használod az appot — a listáid csak ezen a készüléken élnek.
-          </Text>
-          <Pressable style={styles.button} onPress={() => router.push('/sign-up')}>
-            <Text style={styles.buttonLabel}>Regisztráció</Text>
-          </Pressable>
-          <Pressable style={styles.secondaryButton} onPress={() => router.push('/sign-in')}>
-            <Text style={styles.secondaryButtonLabel}>Már van fiókom</Text>
-          </Pressable>
-          {/* Offered to guests too: most invitees are guests when the code
-              arrives. The join screen remembers it and sends them to make an
-              account, and it reopens on its own once they have one. */}
-          <Pressable style={styles.secondaryButton} onPress={() => setEnteringCode(true)}>
-            <Text style={styles.secondaryButtonLabel}>Csatlakozás meghívó kóddal</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {user ? (
-        <>
-          <Text style={styles.sectionHeader}>Bevásárlólistáim</Text>
+        {user ? (
           <View style={styles.card}>
-            {/* One row per shopping list this account can be *on*. Occasional
-                lists are absent on purpose — those live on the home screen as
-                rows, and are not somewhere you switch to. */}
-            {choices.length > 1 ? (
-              choices.map((choice) => {
-                const isActive = choice.listId === defaultListId;
-                return (
-                  <View key={choice.listId}>
-                    <Pressable style={styles.listRow} onPress={() => chooseList(choice)}>
-                      <View style={styles.listTextColumn}>
-                        <Text style={[styles.listName, isActive && styles.listNameActive]}>
-                          {choice.name}
-                        </Text>
-                        <Text style={styles.listHint}>
-                          {choice.groupId ? `${choice.memberCount} tag` : 'Csak a tiéd'}
-                        </Text>
-                      </View>
-                      {isActive ? <Text style={styles.listActiveMark}>✓</Text> : null}
-                    </Pressable>
-                    <View style={styles.listActions}>
-                      {choice.groupId ? (
-                        <Text
-                          style={styles.listAction}
-                          onPress={() => router.push(`/group/${choice.groupId}/members`)}
-                        >
-                          Tagok
-                        </Text>
-                      ) : null}
-                      <Text style={styles.listAction} onPress={() => setRenamingChoice(choice)}>
-                        Átnevezés
-                      </Text>
-                      {choice.groupId ? (
-                        <Text
-                          style={[styles.listAction, styles.listActionDestructive]}
-                          onPress={() => setLeavingChoice(choice)}
-                        >
-                          {ownerOf(choice) ? 'Törlés' : 'Kilépés'}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <View style={styles.divider} />
-                  </View>
-                );
-              })
-            ) : (
-              <Text style={styles.guestText}>
-                Egyetlen bevásárlólistád van. Ha megosztod, vagy csatlakozol valakiéhez, itt tudsz
-                majd váltani köztük.
-              </Text>
-            )}
-
+            <Text style={styles.email}>{user.email}</Text>
+            {/* Signing out offline would strand the user: the local Firestore
+                cache is dropped with the session, any writes still queued would
+                go with it, and signing back in needs the network they don't
+                have. */}
             {!isConnected ? (
               <Text style={styles.hint}>
-                Nincs internetkapcsolat — a csatlakozáshoz kapcsolat kell.
+                Nincs internetkapcsolat — kijelentkezni csak online lehet, különben a még nem
+                szinkronizált változtatásaid elvesznének, és visszalépni sem tudnál.
               </Text>
             ) : null}
             <Pressable
               style={[styles.button, !isConnected && styles.buttonDisabled]}
-              onPress={() => setEnteringCode(true)}
+              onPress={() => setConfirmingSignOut(true)}
               disabled={!isConnected}
             >
-              <Text style={styles.buttonLabel}>Csatlakozás meghívó kóddal</Text>
+              <Text style={styles.buttonLabel}>Kijelentkezés</Text>
             </Pressable>
           </View>
-
-          <Text style={styles.sectionHeader}>Értesítések</Text>
-          <View style={styles.card}>
-            <ToggleRow
-              label="Figyelmeztetés friss vásárlásra"
-              hint="Szólok, ha egy csoportos listán valaki más nemrég bejelölt egy tételt."
-              value={settings.recentPurchaseWarningEnabled}
-              onValueChange={(value) => updateSettings({ recentPurchaseWarningEnabled: value })}
-            />
-            <View style={styles.divider} />
-            <ChoiceRow
-              label="Mennyire számít frissnek"
-              hint="Ennél régebbi vásárlásokra már nem figyelmeztetlek."
-              options={WINDOW_OPTIONS}
-              value={settings.recentPurchaseWindowMinutes}
-              onSelect={(value) => updateSettings({ recentPurchaseWindowMinutes: value })}
-              disabled={!settings.recentPurchaseWarningEnabled}
-            />
-            <View style={styles.divider} />
-            <ToggleRow
-              label="Azonnali értesítés"
-              hint="Szólok a csoportos listák változásairól, de csak amikor nincs nyitva az app."
-              value={settings.instantPushEnabled}
-              onValueChange={(value) => updateSettings({ instantPushEnabled: value })}
-            />
-            <View style={styles.divider} />
-            <ToggleRow
-              label="Összefoglaló értesítés"
-              hint="Időnként egy push üzenetben összesítem a csoportjaid változásait."
-              value={settings.digestEnabled}
-              onValueChange={(value) => updateSettings({ digestEnabled: value })}
-            />
-            <View style={styles.divider} />
-            <ChoiceRow
-              label="Milyen gyakran"
-              options={DIGEST_OPTIONS}
-              value={settings.digestIntervalMinutes}
-              onSelect={(value) => updateSettings({ digestIntervalMinutes: value })}
-              disabled={!settings.digestEnabled}
-            />
-          </View>
-        </>
-      ) : null}
-
-      {/* Development builds only, and never compiled into what testers get:
-          __DEV__ is false there, so this whole block drops out. */}
-      {__DEV__ ? (
-        <>
-          <Text style={styles.sectionHeader}>Fejlesztői eszközök</Text>
+        ) : (
           <View style={styles.card}>
             <Text style={styles.guestText}>
-              Visszaállítja a telefont a friss telepítés állapotába: kijelentkezés, a Firestore
-              helyi gyorsítótárának ürítése, a vendég adatbázis törlése, majd újratöltés. iOS-en
-              ez az egyetlen út az app törlése nélkül.
+              Jelenleg vendégként használod az appot — a listáid csak ezen a készüléken élnek.
             </Text>
-            <Pressable
-              style={[styles.button, styles.dangerButton]}
-              onPress={() => setConfirmingReset(true)}
-            >
-              <Text style={styles.buttonLabel}>Helyi adatok visszaállítása</Text>
+            <Pressable style={styles.button} onPress={() => router.push('/sign-up')}>
+              <Text style={styles.buttonLabel}>Regisztráció</Text>
+            </Pressable>
+            <Pressable style={styles.secondaryButton} onPress={() => router.push('/sign-in')}>
+              <Text style={styles.secondaryButtonLabel}>Már van fiókom</Text>
+            </Pressable>
+            {/* Offered to guests too: most invitees are guests when the code
+                arrives. The join screen remembers it and sends them to make an
+                account, and it reopens on its own once they have one. */}
+            <Pressable style={styles.secondaryButton} onPress={() => setEnteringCode(true)}>
+              <Text style={styles.secondaryButtonLabel}>Csatlakozás meghívó kóddal</Text>
             </Pressable>
           </View>
-        </>
-      ) : null}
+        )}
 
+        {user ? (
+          <>
+            <Text style={styles.sectionHeader}>Bevásárlólistáim</Text>
+            <View style={styles.card}>
+              {/* One row per shopping list this account can be *on*. Occasional
+                  lists are absent on purpose — those live on the home screen as
+                  rows, and are not somewhere you switch to. */}
+              {choices.length > 1 ? (
+                choices.map((choice) => {
+                  const isActive = choice.listId === defaultListId;
+                  return (
+                    <View key={choice.listId}>
+                      <Pressable style={styles.listRow} onPress={() => chooseList(choice)}>
+                        <View style={styles.listTextColumn}>
+                          <Text style={[styles.listName, isActive && styles.listNameActive]}>
+                            {choice.name}
+                          </Text>
+                          <Text style={styles.listHint}>
+                            {choice.groupId ? `${choice.memberCount} tag` : 'Csak a tiéd'}
+                          </Text>
+                        </View>
+                        {isActive ? <Text style={styles.listActiveMark}>✓</Text> : null}
+                      </Pressable>
+                      <View style={styles.listActions}>
+                        {choice.groupId ? (
+                          <Text
+                            style={styles.listAction}
+                            onPress={() => router.push(`/group/${choice.groupId}/members`)}
+                          >
+                            Tagok
+                          </Text>
+                        ) : null}
+                        <Text style={styles.listAction} onPress={() => setRenamingChoice(choice)}>
+                          Átnevezés
+                        </Text>
+                        {choice.groupId ? (
+                          <Text
+                            style={[styles.listAction, styles.listActionDestructive]}
+                            onPress={() => setLeavingChoice(choice)}
+                          >
+                            {ownerOf(choice) ? 'Törlés' : 'Kilépés'}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={styles.divider} />
+                    </View>
+                  );
+                })
+              ) : (
+                <Text style={styles.guestText}>
+                  Egyetlen bevásárlólistád van. Ha megosztod, vagy csatlakozol valakiéhez, itt tudsz
+                  majd váltani köztük.
+                </Text>
+              )}
+
+              {!isConnected ? (
+                <Text style={styles.hint}>
+                  Nincs internetkapcsolat — a csatlakozáshoz kapcsolat kell.
+                </Text>
+              ) : null}
+              <Pressable
+                style={[styles.button, !isConnected && styles.buttonDisabled]}
+                onPress={() => setEnteringCode(true)}
+                disabled={!isConnected}
+              >
+                <Text style={styles.buttonLabel}>Csatlakozás meghívó kóddal</Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.sectionHeader}>Értesítések</Text>
+            <View style={styles.card}>
+              <ToggleRow
+                label="Figyelmeztetés friss vásárlásra"
+                hint="Szólok, ha egy csoportos listán valaki más nemrég bejelölt egy tételt."
+                value={settings.recentPurchaseWarningEnabled}
+                onValueChange={(value) => updateSettings({ recentPurchaseWarningEnabled: value })}
+              />
+              <View style={styles.divider} />
+              <ChoiceRow
+                label="Mennyire számít frissnek"
+                hint="Ennél régebbi vásárlásokra már nem figyelmeztetlek."
+                options={WINDOW_OPTIONS}
+                value={settings.recentPurchaseWindowMinutes}
+                onSelect={(value) => updateSettings({ recentPurchaseWindowMinutes: value })}
+                disabled={!settings.recentPurchaseWarningEnabled}
+              />
+              <View style={styles.divider} />
+              <ToggleRow
+                label="Azonnali értesítés"
+                hint="Szólok a csoportos listák változásairól, de csak amikor nincs nyitva az app."
+                value={settings.instantPushEnabled}
+                onValueChange={(value) => updateSettings({ instantPushEnabled: value })}
+              />
+              <View style={styles.divider} />
+              <ToggleRow
+                label="Összefoglaló értesítés"
+                hint="Időnként egy push üzenetben összesítem a csoportjaid változásait."
+                value={settings.digestEnabled}
+                onValueChange={(value) => updateSettings({ digestEnabled: value })}
+              />
+              <View style={styles.divider} />
+              <ChoiceRow
+                label="Milyen gyakran"
+                options={DIGEST_OPTIONS}
+                value={settings.digestIntervalMinutes}
+                onSelect={(value) => updateSettings({ digestIntervalMinutes: value })}
+                disabled={!settings.digestEnabled}
+              />
+            </View>
+          </>
+        ) : null}
+
+        {/* For guests too: a bug report needs no account. */}
+        <Text style={styles.sectionHeader}>Visszajelzés</Text>
+        <View style={styles.card}>
+          <Pressable style={styles.button} onPress={() => setReportingBug(true)}>
+            <Text style={styles.buttonLabel}>Hiba bejelentése</Text>
+          </Pressable>
+          <Text style={styles.versionText}>{appVersionLabel()}</Text>
+        </View>
+
+        {/* Development builds only, and never compiled into what testers get:
+            __DEV__ is false there, so this whole block drops out. */}
+        {__DEV__ ? (
+          <>
+            <Text style={styles.sectionHeader}>Fejlesztői eszközök</Text>
+            <View style={styles.card}>
+              <Text style={styles.guestText}>
+                Visszaállítja a telefont a friss telepítés állapotába: kijelentkezés, a Firestore
+                helyi gyorsítótárának ürítése, a vendég adatbázis törlése, majd újratöltés. iOS-en
+                ez az egyetlen út az app törlése nélkül.
+              </Text>
+              <Pressable
+                style={[styles.button, styles.dangerButton]}
+                onPress={() => setConfirmingReset(true)}
+              >
+                <Text style={styles.buttonLabel}>Helyi adatok visszaállítása</Text>
+              </Pressable>
+              <Pressable
+                style={styles.secondaryButton}
+                onPress={() => {
+                  sendTestError();
+                  setNotice('Teszthiba elküldve. Ha a Sentry DSN be van állítva, megjelenik a Sentryben.');
+                }}
+              >
+                <Text style={styles.secondaryButtonLabel}>Sentry teszthiba küldése</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+      </ScrollView>
+
+      {/* Beside the ScrollView, not inside it: PromptDialog fills its parent, so in
+          the scrolled content it would open at the very top of it — off screen for
+          anyone who has scrolled down to the button that opens it. */}
       <ConfirmDialog
         visible={confirmingReset}
         title="Helyi adatok visszaállítása"
@@ -341,6 +368,32 @@ export default function SettingsScreen() {
       />
 
       <PromptDialog
+        visible={reportingBug}
+        title="Hiba bejelentése"
+        message="Írd le röviden, mi történt, és mit vártál helyette. Az app hozzáteszi a verziót és a hálózat állapotát, a listáid tartalmát nem. A hiba kereséséhez a képernyőről is készül felvétel, amelyen a szövegek és a képek ki vannak takarva."
+        placeholder="Mi történt?"
+        confirmLabel="Küldés"
+        capitalize
+        multiline
+        onCancel={() => setReportingBug(false)}
+        onConfirm={(message) => {
+          sendBugReport(message);
+          setReportingBug(false);
+          setNotice('Köszönöm! Ha most nincs net, az app később küldi el.');
+        }}
+      />
+
+      <ConfirmDialog
+        visible={!!notice}
+        title="Elküldve"
+        message={notice ?? ''}
+        confirmLabel="Rendben"
+        hideCancel
+        onCancel={() => setNotice(null)}
+        onConfirm={() => setNotice(null)}
+      />
+
+      <PromptDialog
         visible={enteringCode}
         title="Meghívó kód vagy link"
         placeholder="pl. AB2C3D4E"
@@ -350,7 +403,7 @@ export default function SettingsScreen() {
           router.push(`/join/${inviteCodeFromInput(code)}`);
         }}
       />
-    </ScrollView>
+    </View>
   );
 }
 
@@ -393,6 +446,11 @@ const styles = StyleSheet.create({
   guestText: {
     fontSize: 14,
     color: '#555',
+  },
+  versionText: {
+    fontSize: 12,
+    color: '#999',
+    textAlign: 'center',
   },
   hint: {
     color: '#D9534F',

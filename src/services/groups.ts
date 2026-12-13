@@ -150,12 +150,12 @@ export function subscribeMyGroups(onChange: (groups: Group[]) => void): () => vo
     where('memberIds', 'array-contains', uid),
     orderBy('updatedAt', 'desc')
   );
-  return watchQuery(q, (snap) => snap.docs.map(toGroup), onChange, []);
+  return watchQuery('groups', q, (snap) => snap.docs.map(toGroup), onChange, []);
 }
 
 export function subscribeGroupMembers(groupId: string, onChange: (members: GroupMember[]) => void): () => void {
   const q = query(collection(firestore, 'groups', groupId, 'members'), orderBy('joinedAt', 'asc'));
-  return watchQuery(q, (snap) => snap.docs.map(toGroupMember), onChange, []);
+  return watchQuery('group-members', q, (snap) => snap.docs.map(toGroupMember), onChange, []);
 }
 
 export interface CreatedInvite {
@@ -297,6 +297,6 @@ export function subscribeListsForGroups(
     where('groupId', 'in', groupIds.slice(0, IN_FILTER_LIMIT)),
     orderBy('updatedAt', 'desc')
   );
-  return watchQuery(q, (snap) => snap.docs.map(toGroupList), onChange, []);
+  return watchQuery('shared-lists', q, (snap) => snap.docs.map(toGroupList), onChange, []);
 }
 

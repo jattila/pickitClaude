@@ -1,8 +1,11 @@
-import { View } from "react-native";
+// First, so error reporting is up before anything below can fail.
+import { Sentry } from "../src/services/sentry";
+import { useEffect } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { Stack } from "expo-router";
+import { Stack, type ErrorBoundaryProps } from "expo-router";
 import { HamburgerMenu } from "../src/components/HamburgerMenu";
 import { RowMenuHost } from "../src/components/RowMenuHost";
 import { BusyOverlay } from "../src/components/BusyOverlay";
@@ -83,7 +86,7 @@ function AppNavigator() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   useAccountProvisioning();
   usePushRegistration();
   useReturnHomeOnSignOut();
@@ -103,3 +106,38 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+// Sentry.wrap adds touch breadcrumbs and what the bug report form needs.
+export default Sentry.wrap(RootLayout);
+
+/**
+ * What a crash during rendering shows instead of a blank screen. Errors caught
+ * here never reach the global handler, so they are reported from here.
+ *
+ * Plain styles only: the providers above may be the very thing that failed.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    Sentry.captureException(error, { tags: { where: "error-boundary" } });
+  }, [error]);
+
+  return (
+    <View style={styles.errorScreen}>
+      <Text style={styles.errorTitle}>Valami elromlott</Text>
+      <Text style={styles.errorText}>
+        A hibát automatikusan elküldtük. Próbáld újra; ha nem segít, zárd be és nyisd meg újra az appot.
+      </Text>
+      <Pressable style={styles.retryButton} onPress={retry}>
+        <Text style={styles.retryLabel}>Újrapróbálom</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  errorScreen: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, backgroundColor: "#fff" },
+  errorTitle: { fontSize: 20, fontWeight: "600", marginBottom: 12 },
+  errorText: { fontSize: 15, color: "#555", textAlign: "center", marginBottom: 24 },
+  retryButton: { backgroundColor: "#4A90D9", borderRadius: 8, paddingHorizontal: 24, paddingVertical: 12 },
+  retryLabel: { color: "#fff", fontSize: 16, fontWeight: "600" },
+});

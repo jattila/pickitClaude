@@ -32,6 +32,7 @@ export function useProfilePointers(): ProfilePointers {
       return;
     }
     return watchDoc(
+      'user-profile',
       doc(firestore, 'users', user.uid),
       (snap) => {
         const data = snap.data() as DocumentData | undefined;

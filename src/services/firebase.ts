@@ -3,6 +3,7 @@ import { initializeAppCheck, ReactNativeFirebaseAppCheckProvider } from '@react-
 import { getAuth } from '@react-native-firebase/auth';
 import { getFirestore } from '@react-native-firebase/firestore';
 import { getFunctions } from '@react-native-firebase/functions';
+import { reportError } from './sentry';
 
 export const firebaseApp = getApp();
 
@@ -35,9 +36,9 @@ export const appCheckReady = initializeAppCheck(firebaseApp, {
   provider: appCheckProvider,
   isTokenAutoRefreshEnabled: true,
 }).catch((error) => {
-  // Worth having in the logs: once enforcement is on in the console, a failure
-  // here is the difference between a working app and every request rejected.
-  console.warn('App Check initialization failed', error);
+  // Worth reporting: once enforcement is on in the console, a failure here is
+  // the difference between a working app and every request rejected.
+  reportError(error, 'app-check');
 });
 
 export const auth = getAuth(firebaseApp);

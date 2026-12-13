@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { getIdToken, onAuthStateChanged, reload, type User } from '@react-native-firebase/auth';
 import { auth } from '../services/firebase';
+import { breadcrumb, setSentryUser } from '../services/sentry';
 
 interface AuthState {
   user: User | null;
@@ -20,6 +21,8 @@ export const useAuthStore = create<AuthState>(() => ({
 }));
 
 onAuthStateChanged(auth, (user) => {
+  setSentryUser(user?.uid ?? null);
+  breadcrumb('auth', user ? 'signed in' : 'guest', user ? { emailVerified: user.emailVerified } : undefined);
   useAuthStore.setState({
     user,
     emailVerified: user?.emailVerified ?? false,

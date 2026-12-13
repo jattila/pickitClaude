@@ -564,3 +564,75 @@ kellettek. Ugyanebben a körben frissült három javítóverzió az SDK 54-en be
 **A szűrés listánként él, az app újraindításáig:** `uiStore.storeFilters`.
 - Egy lista elhagyása és újbóli megnyitása után is megmarad.
 - Újraindításkor elvész, mert arról szól, melyik boltban állsz éppen.
+
+## Hibakövetés: Sentry, nem Crashlytics
+
+Egy tesztelő azt jelentette, hogy offline megnyitva eltűnt a listája, és
+netre kapcsolva visszajött. Nem tudtuk reprodukálni, és nem volt semmi
+nyomunk: az app élesben semmit nem naplózott. A Firestore-hibákat csak
+fejlesztői módban írta ki, és nem volt hibahatár (ErrorBoundary) sem.
+
+**Firebase Crashlytics:** ingyenes, és a Firebase konzolban van.
+- A natív összeomlásokra jó, de ennek az appnak a hibái JS- és
+  szinkronizációs hibák.
+- A JS-hibák stack trace-éhez nem kezel source mapet.
+- Az előzményeket (breadcrumbokat) kézzel kell naplózni.
+- Nincs beépített hibabejelentő és képernyő-visszajátszás.
+
+**Sentry:** az ingyenes csomag egy fejlesztőnek elég.
+- A source mapeket az EAS Update bundle-ökhöz is kezeli, és sok a
+  kiadásunk OTA-val.
+- Minden eseményhez magától hozzáteszi az OTA-frissítés azonosítóját.
+- Van benne hibabejelentés és maszkolt visszajátszás.
+
+**A 7.2.0-s verzió, nem a legújabb 8.x:** az Expo SDK 54 ezt jelöli
+tesztelt verziónak. Az iOS `useFrameworks: static` miatt egy natív pod
+könnyen eltöri a buildet (lásd az App Check szakaszt), ezért itt nem
+érdemes kockáztatni.
+
+**Mit küldünk, és mit nem:** minden a `src/services/sentry.ts`-en megy át.
+- Felhasználó: csak a Firebase uid, e-mail soha. `sendDefaultPii` ki van
+  kapcsolva, az IP-cím tárolását a projekt beállításai tiltják. A Sentry a
+  várost és az országot ettől még kiszámolná az IP-címből, ezért azt külön
+  szabály törli (`$user.geo.**`).
+- Képernyők: csak az útvonal alakja (`/list/[id]`), id nélkül.
+- Visszajátszás: minden szöveg, kép és ikon kitakarva, így a lista tartalma
+  nem kerül ki. Hiba vagy bejelentés nélkül semmi nem megy el. Ha van ilyen,
+  a felvétel az előtte lévő kb. 30 másodperccel indul, és **utána is
+  folytatódik** a munkamenet végéig: amíg az app 30 másodpercnél tovább
+  nincs háttérben, de legfeljebb 60 percig. A 7.2.0-ban a JS oldalról nem
+  lehet leállítani (a `stop()` a 8.27.0-ban jelent meg). Egy munkamenet egy
+  visszajátszásnak számít a havi 50-ből.
+
+**Ami nem hiba, az csak előzmény (breadcrumb):**
+- az offline-kódok (`unavailable`, `deadline-exceeded` stb.): offline a
+  bevásárlólista normális állapot;
+- a `permission-denied` kijelentkezés közben;
+- a saját, felhasználónak szóló hibaüzeneteink („Már van ilyen nevű
+  tétel”).
+
+Ha mind külön eseményként menne, a valódi hibák elvesznének köztük, és a
+havi 5000-es keret is elfogyna.
+
+**A Firestore-figyelők címkét kapnak** (`items`, `user-profile`), id
+nélkül.
+- Az első válaszuk előzményként rögzül: mennyi idő után jött, és hogy a
+  telefon tárolt másolatából (`fromCache`) jött-e.
+- Ha 15 másodpercen belül semmi nem jön, se a szerverről, se a tárolt
+  másolatból, az app „Firestore watch stalled” figyelmeztetést küld.
+  Címkénként egy futás alatt egyszer.
+- Offline a tárolt másolat szinte azonnal válaszol, a Firestore pedig kb.
+  10 másodperc után feladja az elérhetetlen szervert. A 15 másodperces
+  csend tehát pont a „van Wi-Fi, de nincs net” esetet fogja meg, amire a
+  tesztelő hibája utal.
+- A hálózat állapotánál az `isInternetReachable`-t is küldjük, nem csak az
+  `isConnected`-et. A kettő különbsége mutatja meg ezt az esetet.
+
+**A hibajelentés és az elakadás „kivételként” megy el:** a
+visszajátszást a Sentry csak kivételt tartalmazó eseményhez csatolja.
+`warning` szintet kapnak, saját taggel (`type: user-report`,
+`watch-stalled`), így szűrhetők, és nem keverednek a valódi hibák közé.
+
+**A DSN JS-ben van** (`src/config/sentry.ts`), nem az `app.json`-ban. Az app
+config a fingerprintbe számít, így ott csak új builddel lehetne cserélni,
+JS-ben OTA-val is. Üres DSN-nel a Sentry kikapcsol.

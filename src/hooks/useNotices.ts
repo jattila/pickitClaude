@@ -44,6 +44,7 @@ export function useNotices() {
       orderBy('createdAt', 'asc')
     );
     return watchQuery(
+      'notices',
       q,
       (snap) =>
         snap.docs.map((d) => {

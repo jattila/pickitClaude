@@ -12,7 +12,7 @@ export const analytics = getAnalytics(firebaseApp);
  *
  * So ids are collapsed back to their route shape: /list/abc123 -> /list/[id].
  */
-function toScreenName(pathname: string): string {
+export function toScreenName(pathname: string): string {
   return pathname
     .replace(/\/list\/[^/]+/, '/list/[id]')
     .replace(/\/group\/[^/]+/, '/group/[id]')

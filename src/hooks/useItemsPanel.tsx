@@ -20,6 +20,7 @@ import { NO_STORE_KEY } from '../config/tags';
 import type { TagKind } from '../config/tags';
 import type { CatalogEntry, ShoppingItem } from '../data/types';
 import type { CatalogMatch } from '../components/ItemNameInput';
+import { reportShownError } from '../services/sentry';
 
 export interface ItemSection {
   key: string;
@@ -226,6 +227,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
       applyPicked(item, picked);
       if (quantity) await setItemQuantity(item.id, quantity);
     } catch (e: any) {
+      reportShownError(e, 'items:restore');
       Alert.alert('Nem sikerült hozzáadni', e?.message ?? 'Ismeretlen hiba történt.');
     }
   };
@@ -252,6 +254,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
       // otherwise surface as an unhandled-promise-rejection redbox instead of
       // a normal, recoverable error.
       setScrollTargetKey(null);
+      reportShownError(e, 'items:add');
       Alert.alert('Nem sikerült hozzáadni', e?.message ?? 'Ismeretlen hiba történt.');
     }
   };
@@ -402,9 +405,10 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     const current = tagKind === 'categories' ? target.item.categoryId : target.item.storeId;
     if (tagId === (current ?? null)) return;
     const write = tagKind === 'categories' ? setItemCategory : setItemStore;
-    write(target.item.id, tagId).catch((e: any) =>
-      Alert.alert(PICKER_TEXTS[tagKind].failed, e?.message ?? 'Ismeretlen hiba történt.')
-    );
+    write(target.item.id, tagId).catch((e: any) => {
+      reportShownError(e, `items:set-${tagKind}`);
+      Alert.alert(PICKER_TEXTS[tagKind].failed, e?.message ?? 'Ismeretlen hiba történt.');
+    });
   };
 
   const pickerSelectedKey = (() => {

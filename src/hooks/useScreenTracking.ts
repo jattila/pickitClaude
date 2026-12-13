@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'expo-router';
-import { logScreen } from '../services/analytics';
+import { logScreen, toScreenName } from '../services/analytics';
+import { breadcrumb } from '../services/sentry';
 
 /**
  * Reports every screen the user opens, once per navigation. Mounted from the
@@ -20,5 +21,7 @@ export function useScreenTracking(): void {
     if (!pathname || pathname === lastReported.current) return;
     lastReported.current = pathname;
     logScreen(pathname);
+    // The route shape, not the path: ids stay out of error reports too.
+    breadcrumb('navigation', toScreenName(pathname));
   }, [pathname]);
 }

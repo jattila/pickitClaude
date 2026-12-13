@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 interface PromptDialogProps {
   visible: boolean;
@@ -21,6 +21,11 @@ interface PromptDialogProps {
    * capital forced on them.
    */
   capitalize?: boolean;
+  /**
+   * A few lines of free text rather than a name or a code. Return starts a new
+   * line instead of submitting, so only the button sends it.
+   */
+  multiline?: boolean;
   onConfirm: (value: string) => void | Promise<void>;
   onCancel: () => void;
 }
@@ -36,6 +41,7 @@ export function PromptDialog({
   allowEmpty,
   email,
   capitalize,
+  multiline,
   onConfirm,
   onCancel,
 }: PromptDialogProps) {
@@ -94,7 +100,12 @@ export function PromptDialog({
   if (!visible) return null;
 
   return (
-      <Pressable style={styles.backdrop} onPress={onCancel}>
+      <Pressable
+        style={[styles.backdrop, multiline && styles.backdropMultiline]}
+        // A longer text is too much to lose to a stray tap, and with Return
+        // taken by line breaks this is also the only way to lower the keyboard.
+        onPress={multiline ? Keyboard.dismiss : onCancel}
+      >
         <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
           <Text style={styles.title}>{title}</Text>
           {message ? <Text style={styles.message}>{message}</Text> : null}
@@ -105,7 +116,8 @@ export function PromptDialog({
               if (error) setError(null);
             }}
             placeholder={placeholder}
-            style={styles.input}
+            style={[styles.input, multiline && styles.inputMultiline]}
+            multiline={multiline}
             autoFocus
             // Off unless asked for. Product names, quantities, addresses and
             // invite codes all read worse with a capital forced on them; a list
@@ -114,8 +126,8 @@ export function PromptDialog({
             autoCapitalize={capitalize && !email ? 'sentences' : 'none'}
             autoCorrect={!email}
             keyboardType={email ? 'email-address' : 'default'}
-            onSubmitEditing={submit}
-            returnKeyType="done"
+            onSubmitEditing={multiline ? undefined : submit}
+            returnKeyType={multiline ? 'default' : 'done'}
           />
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <View style={styles.buttonRow}>
@@ -149,6 +161,10 @@ const styles = StyleSheet.create({
     paddingTop: 80,
     paddingHorizontal: 24,
   },
+  // The taller field needs the room to keep its buttons above the keyboard.
+  backdropMultiline: {
+    paddingTop: 16,
+  },
   card: {
     width: '100%',
     maxWidth: 340,
@@ -173,6 +189,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 15,
+  },
+  // A fixed height that scrolls inside: a field growing with the text would
+  // push the buttons under the keyboard. Four lines: with the bug report's
+  // long message above it, that is what still fits on an iPhone SE.
+  inputMultiline: {
+    height: 88,
+    textAlignVertical: 'top',
   },
   error: {
     color: '#D9534F',

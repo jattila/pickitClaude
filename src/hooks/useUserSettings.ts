@@ -18,6 +18,7 @@ export function useUserSettings(): UserSettings {
       return;
     }
     return watchDoc(
+      'user-settings',
       doc(firestore, 'users', user.uid),
       (snap) => {
         const data = snap.data() as DocumentData | undefined;

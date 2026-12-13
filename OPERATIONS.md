@@ -190,6 +190,18 @@ felvétele e-mail címmel.
 npx eas-cli update --branch production --message "..."
 ```
 
+**Utána rögtön a source mapek feltöltése a Sentrybe**, különben az ebből az
+update-ből jövő hibák stack trace-e olvashatatlan. Az `eas update` a `dist/`
+mappában hagyja őket. A token az EAS-ből jön (16. pont), nem a gépről:
+
+```bash
+npx eas-cli env:exec production 'npx sentry-expo-upload-sourcemaps dist'
+```
+
+**A Sentry óta (2026-12) kiadott OTA-k csak a Sentryt tartalmazó buildeket
+érik el.** Egy régebbi buildre szóló gyorsjavítás csak a Sentry előtti
+commitból mehet ki.
+
 **Csak akkor ér el egy buildet, ha a fingerprintje egyezik.** Ellenőrzés:
 
 ```bash
@@ -261,6 +273,55 @@ módosításához csak a fenti deploy kell, új build nem.
 iOS-es buildszkriptje aposztrófok közé illesztve olvassa be a fájlt, és egy
 benne lévő `'` eltöri az iOS buildet („Failed to parse firebase.json”). Ezért
 van a Content-Security-Policy a HTML-ben `<meta>` tagként, nem fejlécként.
+
+## 16. Hibakövetés (Sentry) 🔒
+
+A hibák, a tesztelők hibajelentései („Beállítások → Hiba bejelentése”) és a
+hozzájuk tartozó maszkolt képernyő-visszajátszás a Sentrybe mennek. A
+visszajátszás a hiba előtt kb. 30 másodperccel indul, és a munkamenet végéig
+tart, legfeljebb 60 percig. Ingyenes Developer csomag: 1 felhasználó, havi 5000 hiba és 50
+visszajátszás, 30 napos megőrzés. A keret feletti események elvesznek, de
+nem számláznak értük. Miért a Sentry: [DECISIONS.md](DECISIONS.md),
+„Hibakövetés”.
+
+**Egyszeri beállítás:**
+
+1. Sentry CLI és bejelentkezés:
+   ```bash
+   curl -fsSL https://cli.sentry.dev/install | bash -s -- --no-agent-skills
+   sentry auth login
+   ```
+2. A szervezet adattárolása **EU (Frankfurt)**. Ezt csak létrehozáskor lehet
+   megadni, utólag nem.
+3. Projekt: React Native, `pickit`. Az org slug az `app.json` Sentry
+   pluginjába, a DSN a `src/config/sentry.ts`-be kerül. A DSN nem titok.
+4. A projekt beállításaiban, *Security & Privacy* alatt (2026-12-13 óta
+   mindkettő be van állítva):
+   - *Prevent Storing of IP Addresses* bekapcsolva;
+   - *Advanced Data Scrubbing* szabály: `[Remove] [Anything] from
+     [$user.geo.**]`. Az előző kapcsoló a várost és az országot nem törli.
+
+   A *User Feedback* spamszűrője legyen **kikapcsolva** (2026-12-13 óta az): egy
+   rövid magyar bejelentést spamnek vett, és magától archiválta.
+5. Organization Token a source mapek feltöltéséhez, EAS-változóként (2026-12-13
+   óta fent van). Itt készül: Sentry *Settings → Developer Settings →
+   Organization Tokens*; nem a *Personal Tokens* alatt.
+   `sensitive` legyen, ne `secret`, mert a 13. pont OTA-feltöltése is olvassa.
+   A tokent a parancs kéri be:
+   ```bash
+   npx eas-cli env:set --name SENTRY_AUTH_TOKEN --environment production --environment preview --environment development --visibility sensitive
+   ```
+   **Token nélkül a production build a végén elbukik** a source map
+   feltöltésénél.
+
+**Bolti megjelenés előtt:**
+
+- *App Store Connect → App Privacy:* Crash Data, Other Diagnostic Data, User
+  ID (a Firebase uid) és Customer Support (a hibajelentés szövege).
+- *Play Console → Data safety:* App info and performance (Crash logs,
+  Diagnostics), App activity (Other user-generated content).
+- Az adatvédelmi tájékoztatóba bele kell írni a Sentryt mint adatfeldolgozót
+  (EU-s tárolás). Tájékoztató egyelőre nincs.
 
 ---
 
