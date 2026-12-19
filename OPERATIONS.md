@@ -222,7 +222,9 @@ env -u APP_VARIANT npx expo-updates runtimeversion:resolve --platform ios
 |---|---|---|---|
 | iOS | 18 | `27de14c3…` | boltok nélkül, OTA-val már nem frissül |
 | Android | 11 | `9506c4ca…` | boltok nélkül, OTA-val már nem frissül |
-| iOS | 19 | `6436262eaebe16aeb37f24c44644241afb19dc1c` | boltok, `react-native-svg` (2026-12-05) |
+| iOS | 19 | `6436262eaebe16aeb37f24c44644241afb19dc1c` | boltok, `react-native-svg` (2026-12-05); OTA csak a `57fda7d` előtti kódból |
+| iOS | 20 | `b65ea3d10f9300d31fa32a7cbbc57b5353924458` | Sentry, hibabejelentés (2026-12-13) |
+| Android | 12 | `98ae5c0c138c03967838e5b5aae0d92d00c530f0` | boltok, Sentry, hibabejelentés (2026-12-13) |
 
 ## 14. Adatok törlése 🔒
 

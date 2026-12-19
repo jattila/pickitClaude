@@ -39,6 +39,15 @@ Sentry.init({
   // session ends (60 minutes at most); 7.2.0 has no way to stop it from JS.
   replaysSessionSampleRate: 0,
   replaysOnErrorSampleRate: 1.0,
+  // On iOS the native SDK logs every screen with its header title, and on a
+  // list that is the list's name. Native crashes do not pass through here:
+  // only a scrubbing rule in the Sentry project can drop it from those.
+  beforeSend(event) {
+    for (const crumb of event.breadcrumbs ?? []) {
+      if (crumb.category === 'ui.lifecycle' && crumb.data) delete crumb.data.title;
+    }
+    return event;
+  },
 });
 
 export { Sentry };
