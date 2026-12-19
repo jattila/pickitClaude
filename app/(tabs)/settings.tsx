@@ -4,6 +4,8 @@ import { useRouter } from 'expo-router';
 import { signOutFully } from '../../src/services/session';
 import { withBusy } from '../../src/utils/withBusy';
 import { useAuthStore } from '../../src/store/authStore';
+import { setDisplaySize, useDisplayStore } from '../../src/store/displayStore';
+import { DISPLAY_SIZE_OPTIONS } from '../../src/config/display';
 import { PromptDialog } from '../../src/components/PromptDialog';
 import { ConfirmDialog } from '../../src/components/ConfirmDialog';
 import { ChoiceRow, ToggleRow } from '../../src/components/SettingRows';
@@ -40,6 +42,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const { settings, updateSettings } = useEditableUserSettings();
+  const { textSize, rowSpacing } = useDisplayStore();
   const { isConnected } = useNetworkStatus();
   const [enteringCode, setEnteringCode] = useState(false);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
@@ -205,7 +208,30 @@ export default function SettingsScreen() {
                 <Text style={styles.buttonLabel}>Csatlakozás meghívó kóddal</Text>
               </Pressable>
             </View>
+          </>
+        ) : null}
 
+        {/* For guests too: without an account the phone keeps it (see displayStore). */}
+        <Text style={styles.sectionHeader}>Megjelenés</Text>
+        <View style={styles.card}>
+          <ChoiceRow
+            label="Betűméret"
+            hint="A listák és a katalógus sorain."
+            options={DISPLAY_SIZE_OPTIONS}
+            value={textSize}
+            onSelect={(size) => setDisplaySize('textSize', size)}
+          />
+          <View style={styles.divider} />
+          <ChoiceRow
+            label="Tételek távolsága"
+            options={DISPLAY_SIZE_OPTIONS}
+            value={rowSpacing}
+            onSelect={(size) => setDisplaySize('rowSpacing', size)}
+          />
+        </View>
+
+        {user ? (
+          <>
             <Text style={styles.sectionHeader}>Értesítések</Text>
             <View style={styles.card}>
               <ToggleRow

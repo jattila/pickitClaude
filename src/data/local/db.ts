@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS stores (
   createdAt INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS list_views (
+  listId TEXT PRIMARY KEY NOT NULL,
+  byCategory INTEGER NOT NULL DEFAULT 0,
+  itemOrder TEXT NOT NULL DEFAULT '[]'
+);
+
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY NOT NULL,
   value TEXT NOT NULL
@@ -72,6 +78,7 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'catalog', column: 'categoryId', definition: 'TEXT' },
   { table: 'items', column: 'storeId', definition: 'TEXT' },
   { table: 'catalog', column: 'storeId', definition: 'TEXT' },
+  { table: 'list_views', column: 'byCategory', definition: 'INTEGER NOT NULL DEFAULT 0' },
 ];
 
 async function applyColumnMigrations(db: SQLite.SQLiteDatabase): Promise<void> {

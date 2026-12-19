@@ -2,10 +2,12 @@ import { getDb } from './db';
 import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
 import { TAG_KINDS, type TagKind } from '../../config/tags';
+import { DEFAULT_LIST_VIEW } from '../../utils/itemOrder';
 import { sortTags } from '../../utils/sortTags';
 import type {
   AddItemResult,
   CatalogEntry,
+  ListView,
   NewItemDetails,
   ScopeTag,
   ShoppingItem,
@@ -53,6 +55,7 @@ function toShoppingItem(row: any): ShoppingItem {
 class LocalListsRepositoryImpl implements ListsRepository {
   private listsListeners = new Set<(lists: ShoppingList[]) => void>();
   private itemsListeners = new Map<string, Set<(items: ShoppingItem[]) => void>>();
+  private viewListeners = new Map<string, Set<(view: ListView) => void>>();
   private tagListeners: Record<TagKind, Set<(tags: ScopeTag[]) => void>> = {
     categories: new Set(),
     stores: new Set(),
@@ -172,7 +175,40 @@ class LocalListsRepositoryImpl implements ListsRepository {
     const db = await getDb();
     await db.runAsync('DELETE FROM items WHERE listId = ?', [listId]);
     await db.runAsync('DELETE FROM lists WHERE id = ?', [listId]);
+    await db.runAsync('DELETE FROM list_views WHERE listId = ?', [listId]);
     await this.notifyListsChanged();
+  }
+
+  private async getListView(listId: string): Promise<ListView> {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ byCategory: number; itemOrder: string }>(
+      'SELECT byCategory, itemOrder FROM list_views WHERE listId = ?',
+      [listId]
+    );
+    return row ? { byCategory: !!row.byCategory, order: JSON.parse(row.itemOrder) } : DEFAULT_LIST_VIEW;
+  }
+
+  subscribeListView(listId: string, onChange: (view: ListView) => void): () => void {
+    if (!this.viewListeners.has(listId)) this.viewListeners.set(listId, new Set());
+    const listeners = this.viewListeners.get(listId)!;
+    listeners.add(onChange);
+    this.getListView(listId).then(onChange);
+    return () => listeners.delete(onChange);
+  }
+
+  async setListView(listId: string, { byCategory, order }: Partial<ListView>): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('INSERT OR IGNORE INTO list_views (listId) VALUES (?)', [listId]);
+    if (byCategory !== undefined) {
+      await db.runAsync('UPDATE list_views SET byCategory = ? WHERE listId = ?', [byCategory ? 1 : 0, listId]);
+    }
+    if (order !== undefined) {
+      await db.runAsync('UPDATE list_views SET itemOrder = ? WHERE listId = ?', [JSON.stringify(order), listId]);
+    }
+    const listeners = this.viewListeners.get(listId);
+    if (!listeners || listeners.size === 0) return;
+    const view = await this.getListView(listId);
+    listeners.forEach((cb) => cb(view));
   }
 
   async getItems(listId: string): Promise<ShoppingItem[]> {

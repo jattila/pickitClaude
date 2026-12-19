@@ -17,10 +17,13 @@ import { usePushRegistration } from "../src/hooks/usePushRegistration";
 import { useAccountProvisioning } from "../src/hooks/useAccountProvisioning";
 import { useReturnHomeOnSignOut } from "../src/hooks/useReturnHomeOnSignOut";
 import { usePresence } from "../src/hooks/usePresence";
+import { useDisplaySync } from "../src/hooks/useDisplaySync";
 import { useScreenTracking } from "../src/hooks/useScreenTracking";
 import { useNetworkStatus } from "../src/hooks/useNetworkStatus";
 import { usePendingInviteResume } from "../src/hooks/usePendingInviteResume";
 import "../src/store/authStore";
+// Here so the saved sizes are read before the first list is drawn.
+import "../src/store/displayStore";
 
 /**
  * Lives inside SafeAreaProvider so the banner can read the insets. The banner
@@ -91,6 +94,7 @@ function RootLayout() {
   usePushRegistration();
   useReturnHomeOnSignOut();
   usePresence();
+  useDisplaySync();
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

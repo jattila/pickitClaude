@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from '@react-navigation/elements';
@@ -11,9 +12,11 @@ import { useGroups } from '../../../../src/hooks/useGroups';
 import { useShareFlow } from '../../../../src/hooks/useShareFlow';
 import { useCatalogScope } from '../../../../src/hooks/useCatalogScope';
 import { ItemRow } from '../../../../src/components/ItemRow';
+import { ReorderableRows, type RowReorder } from '../../../../src/components/ReorderableRows';
 import { SectionHeaderRow } from '../../../../src/components/SectionHeaderRow';
 import { ItemNameInput } from '../../../../src/components/ItemNameInput';
 import { HeaderActionButton } from '../../../../src/components/HeaderActionButton';
+import type { ShoppingItem } from '../../../../src/data/types';
 
 export default function ListDetailScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
@@ -31,7 +34,10 @@ export default function ListDetailScreen() {
 
   const {
     scrollViewRef,
+    scrollOffset,
     sections,
+    categorySwitch,
+    moveItem,
     categoriesById,
     requestItemCategory,
     inputCategory,
@@ -60,6 +66,22 @@ export default function ListDetailScreen() {
     checkItem,
     dialogs,
   } = useItemsPanel(listId);
+
+  const renderItem = (item: ShoppingItem, reorder?: RowReorder) => (
+    <ItemRow
+      item={item}
+      onCheck={() => checkItem(item.id)}
+      onRequestRestore={() => setRestoreRequest(item)}
+      onRenameRequest={() => setRenamingItem(item)}
+      onQuantityRequest={() => setQuantityItem(item)}
+      onCategoryRequest={() => requestItemCategory(item)}
+      store={storeOf(item)}
+      onStoreRequest={() => requestItemStore(item)}
+      onToggleFavorite={() => toggleFavorite(item)}
+      onDeleteRequest={() => setDeletingItem(item)}
+      reorder={reorder}
+    />
+  );
 
   return (
     <KeyboardAvoidingView
@@ -93,9 +115,15 @@ export default function ListDetailScreen() {
 
       {recentPurchaseBanners}
 
+      {categorySwitch}
+
       {storeFilterBar}
 
-      <ScrollView ref={scrollViewRef} style={styles.scrollArea} contentContainerStyle={styles.scrollContent}>
+      <Animated.ScrollView
+        ref={scrollViewRef}
+        style={styles.scrollArea}
+        contentContainerStyle={styles.scrollContent}
+      >
         {sections.length === 0 ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyText}>
@@ -113,29 +141,30 @@ export default function ListDetailScreen() {
                   onAction={clearCheckedRequest}
                 />
               ) : null}
-              {section.data.map((item) => (
-                <View
-                  key={item.id}
-                  onLayout={item.id === scrollTargetId ? handleTargetLayout : undefined}
-                >
-                  <ItemRow
-                    item={item}
-                    onCheck={() => checkItem(item.id)}
-                    onRequestRestore={() => setRestoreRequest(item)}
-                    onRenameRequest={() => setRenamingItem(item)}
-                    onQuantityRequest={() => setQuantityItem(item)}
-                    onCategoryRequest={() => requestItemCategory(item)}
-                    store={storeOf(item)}
-                    onStoreRequest={() => requestItemStore(item)}
-                    onToggleFavorite={() => toggleFavorite(item)}
-                    onDeleteRequest={() => setDeletingItem(item)}
-                  />
-                </View>
-              ))}
+              {section.reorderable ? (
+                <ReorderableRows
+                  items={section.data}
+                  scrollRef={scrollViewRef}
+                  scrollOffset={scrollOffset}
+                  renderItem={renderItem}
+                  onMove={moveItem}
+                  targetId={scrollTargetId}
+                  onTargetLayout={handleTargetLayout}
+                />
+              ) : (
+                section.data.map((item) => (
+                  <View
+                    key={item.id}
+                    onLayout={item.id === scrollTargetId ? handleTargetLayout : undefined}
+                  >
+                    {renderItem(item)}
+                  </View>
+                ))
+              )}
             </Fragment>
           ))
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <View ref={keyboardRef} collapsable={false}>
         <ItemNameInput

@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRowSizes } from '../hooks/useRowSizes';
 
 interface SectionHeaderRowProps {
   title: string;
@@ -22,9 +23,12 @@ interface SectionHeaderRowProps {
  */
 export function SectionHeaderRow({ title, actionLabel, onAction, variant = 'section' }: SectionHeaderRowProps) {
   const category = variant === 'category';
+  // A category heading belongs with the items under it; the headings that
+  // divide the screen keep their size, like the rest of the screen.
+  const sizes = useRowSizes();
   return (
     <View style={[styles.row, category && styles.categoryRow]}>
-      <Text style={[styles.title, category && styles.categoryTitle]}>{title}</Text>
+      <Text style={[styles.title, category && [styles.categoryTitle, sizes.text(13)]]}>{title}</Text>
       {actionLabel && onAction ? (
         <Pressable onPress={onAction} hitSlop={8}>
           <Text style={styles.action}>{actionLabel}</Text>
@@ -54,7 +58,6 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   categoryTitle: {
-    fontSize: 13,
     fontWeight: '600',
     color: '#4A90D9',
     textTransform: 'none',

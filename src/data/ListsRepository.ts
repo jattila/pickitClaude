@@ -1,5 +1,13 @@
 import type { TagKind } from '../config/tags';
-import type { AddItemResult, CatalogEntry, NewItemDetails, ScopeTag, ShoppingItem, ShoppingList } from './types';
+import type {
+  AddItemResult,
+  CatalogEntry,
+  ListView,
+  NewItemDetails,
+  ScopeTag,
+  ShoppingItem,
+  ShoppingList,
+} from './types';
 
 /**
  * Common data-access contract implemented by both the guest (SQLite) and
@@ -25,6 +33,11 @@ export interface ListsRepository {
   getOrCreateDefaultList(): Promise<ShoppingList>;
   /** Single-list metadata (name, groupId, ...) regardless of whether it's personal or a group list. */
   subscribeListMeta(listId: string, onChange: (list: ShoppingList | null) => void): () => void;
+
+  /** How this person looks at the list (see ListView), never how the others do. */
+  subscribeListView(listId: string, onChange: (view: ListView) => void): () => void;
+  /** Changes only what is given: switching to categories keeps the order. */
+  setListView(listId: string, patch: Partial<ListView>): Promise<void>;
 
   getItems(listId: string): Promise<ShoppingItem[]>;
   subscribeItems(listId: string, onChange: (items: ShoppingItem[]) => void): () => void;

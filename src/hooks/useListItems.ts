@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useRepository } from '../data/useRepository';
 import { useAuthStore } from '../store/authStore';
+import { byAdded } from '../utils/itemOrder';
 import type { NewItemDetails, ShoppingItem } from '../data/types';
 
-/**
- * Favourites first, then in the order the items were added, the way a list on
- * paper reads. The id only breaks ties, so two items added in the same
- * millisecond (a migration, say) still keep one order on every phone.
- */
+/** Favourites first, then in the order the items were added. */
 function byFavoriteThenAdded(a: ShoppingItem, b: ShoppingItem): number {
   if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
-  return (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id);
+  return byAdded(a, b);
 }
 
 export function useListItems(listId: string | null) {

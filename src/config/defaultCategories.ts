@@ -1,5 +1,7 @@
 import { toItemId } from '../services/normalize';
 
+const FROZEN = 'Fagyasztott';
+
 /**
  * The categories every scope starts with, in the order a typical Hungarian
  * supermarket is walked: fresh produce by the door, frozen food near the
@@ -19,10 +21,13 @@ const DEFAULT_CATEGORY_NAMES = [
   'Konzerv, szósz, fűszer',
   'Édesség, nassolnivaló',
   'Italok',
-  'Fagyasztott',
+  FROZEN,
   'Háztartás',
   'Drogéria',
 ];
+
+/** Where frozen goods go by their name (see automaticCategory). */
+export const FROZEN_CATEGORY_ID = toItemId(FROZEN).id;
 
 export function defaultCategories(): { id: string; name: string; order: number }[] {
   return DEFAULT_CATEGORY_NAMES.map((name, index) => ({ id: toItemId(name).id, name, order: index }));

@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { Stack, useRouter } from 'expo-router';
 import { useHeaderHeight } from '@react-navigation/elements';
@@ -20,6 +21,7 @@ import { useGuestSaveWarning } from '../../../src/hooks/useGuestSaveWarning';
 import { useUiStore } from '../../../src/store/uiStore';
 import { ListRow } from '../../../src/components/ListRow';
 import { ItemRow } from '../../../src/components/ItemRow';
+import { ReorderableRows, type RowReorder } from '../../../src/components/ReorderableRows';
 import { SectionHeaderRow } from '../../../src/components/SectionHeaderRow';
 import { ItemNameInput } from '../../../src/components/ItemNameInput';
 import { HomeTips } from '../../../src/components/HomeTips';
@@ -28,7 +30,7 @@ import { HeaderActionButton } from '../../../src/components/HeaderActionButton';
 import { PromptDialog } from '../../../src/components/PromptDialog';
 import { ConfirmDialog } from '../../../src/components/ConfirmDialog';
 import { HamburgerButton } from '../../../src/components/HamburgerButton';
-import type { ShoppingList } from '../../../src/data/types';
+import type { ShoppingItem, ShoppingList } from '../../../src/data/types';
 
 export default function ListsOverviewScreen() {
   const router = useRouter();
@@ -49,7 +51,10 @@ export default function ListsOverviewScreen() {
 
   const {
     scrollViewRef,
+    scrollOffset,
     sections,
+    categorySwitch,
+    moveItem,
     categoriesById,
     requestItemCategory,
     inputCategory,
@@ -77,6 +82,22 @@ export default function ListsOverviewScreen() {
     checkItem,
     dialogs: itemDialogs,
   } = useItemsPanel(active.listId, active.ensureListId);
+
+  const renderItem = (item: ShoppingItem, reorder?: RowReorder) => (
+    <ItemRow
+      item={item}
+      onCheck={() => checkItem(item.id)}
+      onRequestRestore={() => setRestoreRequest(item)}
+      onRenameRequest={() => setRenamingItem(item)}
+      onQuantityRequest={() => setQuantityItem(item)}
+      onCategoryRequest={() => requestItemCategory(item)}
+      store={storeOf(item)}
+      onStoreRequest={() => requestItemStore(item)}
+      onToggleFavorite={() => toggleFavorite(item)}
+      onDeleteRequest={() => setDeletingItem(item)}
+      reorder={reorder}
+    />
+  );
 
   const { requestShare, openMembers, dialogs: shareDialogs } = useShareFlow(groups);
 
@@ -168,7 +189,11 @@ export default function ListsOverviewScreen() {
 
       {recentPurchaseBanners}
 
-      <ScrollView ref={scrollViewRef} style={styles.scrollArea} contentContainerStyle={styles.scrollContent}>
+      <Animated.ScrollView
+        ref={scrollViewRef}
+        style={styles.scrollArea}
+        contentContainerStyle={styles.scrollContent}
+      >
         {hasContent ? null : <HomeTips showInviteTip={groups.length === 0} />}
 
         {/* One bar, two strengths. The offer stands for as long as someone uses
@@ -210,9 +235,10 @@ export default function ListsOverviewScreen() {
             />
           ))}
 
-        {/* The bar stays while a shop is picked, even with nothing left to
-            show, so the pick can be undone. */}
-        {sections.length > 0 || storeFilterBar ? <SectionHeaderRow title="Bevásárlólista" /> : null}
+        {/* The switch and the bar stay while they are on, even with nothing
+            left to show, so they can be switched off. */}
+        {sections.length > 0 || categorySwitch || storeFilterBar ? <SectionHeaderRow title="Bevásárlólista" /> : null}
+        {categorySwitch}
         {storeFilterBar}
 
         {sections.map((section) => (
@@ -225,25 +251,29 @@ export default function ListsOverviewScreen() {
                 onAction={clearCheckedRequest}
               />
             ) : null}
-            {section.data.map((item) => (
-              <View key={item.id} onLayout={item.id === scrollTargetId ? handleTargetLayout : undefined}>
-                <ItemRow
-                  item={item}
-                  onCheck={() => checkItem(item.id)}
-                  onRequestRestore={() => setRestoreRequest(item)}
-                  onRenameRequest={() => setRenamingItem(item)}
-                  onQuantityRequest={() => setQuantityItem(item)}
-                  onCategoryRequest={() => requestItemCategory(item)}
-                  store={storeOf(item)}
-                  onStoreRequest={() => requestItemStore(item)}
-                  onToggleFavorite={() => toggleFavorite(item)}
-                  onDeleteRequest={() => setDeletingItem(item)}
-                />
-              </View>
-            ))}
+            {section.reorderable ? (
+              <ReorderableRows
+                items={section.data}
+                scrollRef={scrollViewRef}
+                scrollOffset={scrollOffset}
+                renderItem={renderItem}
+                onMove={moveItem}
+                targetId={scrollTargetId}
+                onTargetLayout={handleTargetLayout}
+              />
+            ) : (
+              section.data.map((item) => (
+                <View
+                  key={item.id}
+                  onLayout={item.id === scrollTargetId ? handleTargetLayout : undefined}
+                >
+                  {renderItem(item)}
+                </View>
+              ))
+            )}
           </Fragment>
         ))}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <View ref={keyboardRef} collapsable={false}>
         <ItemNameInput

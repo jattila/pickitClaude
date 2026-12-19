@@ -3,6 +3,7 @@ import { firestore } from './firebase';
 import { getDb } from '../data/local/db';
 import { TAGS_SEEDED_ID, TAG_KINDS, type TagKind } from '../config/tags';
 import { nameKey } from './normalize';
+import { reportError } from './sentry';
 
 const BATCH_LIMIT = 400; // stay comfortably under Firestore's 500-write batch cap
 
@@ -44,6 +45,12 @@ interface LocalTag {
   name: string;
   sortOrder: number;
   createdAt: number;
+}
+
+interface LocalListView {
+  listId: string;
+  byCategory: number;
+  itemOrder: string;
 }
 
 export interface MigrationResult {
@@ -224,11 +231,29 @@ export async function migrateGuestDataToCloud(uid: string): Promise<MigrationRes
   }
   await flush();
 
+  // How the guest had each list set up. List and item ids carry over as they
+  // are, so the saved order still fits. Last and on its own: the lists are
+  // safely up by now, and losing an order is no reason to hold them back.
+  try {
+    const views = await db.getAllAsync<LocalListView>('SELECT * FROM list_views');
+    const viewBatch = writeBatch(firestore);
+    const moved = views.filter((view) => itemsByList.has(view.listId));
+    for (const view of moved) {
+      viewBatch.set(doc(firestore, 'users', uid, 'listViews', view.listId), {
+        byCategory: !!view.byCategory,
+        order: JSON.parse(view.itemOrder),
+      });
+    }
+    if (moved.length > 0) await viewBatch.commit();
+  } catch (error) {
+    reportError(error, 'migration:list-views');
+  }
+
   // Everything is up. Clearing the local tables is what makes the account's copy
   // the only one: from here the phone's storage starts a separate, empty life and
   // is seen again only after signing out.
   await db.execAsync(
-    'DELETE FROM items; DELETE FROM lists; DELETE FROM catalog; DELETE FROM categories; DELETE FROM stores;'
+    'DELETE FROM items; DELETE FROM lists; DELETE FROM catalog; DELETE FROM categories; DELETE FROM stores; DELETE FROM list_views;'
   );
   await db.runAsync("DELETE FROM meta WHERE key = 'defaultListId'");
   // The next guest on this phone starts with the default categories and shops again.

@@ -46,7 +46,7 @@ export function HomeTips({ showInviteTip }: HomeTipsProps) {
       body: (
         <Text style={styles.body}>
           Nem kell semmit beállítani. Írd be alul, mi kell — kenyér, tej —, és már a listádon is
-          van. Ha a mennyiség is számít, azt is odaírhatod: 2 kg, 1 doboz. Ha egy tételt egyszer
+          van. Megjegyzést is írhatsz mellé: 2 kg, 1 doboz, laktózmentes. Ha egy tételt egyszer
           beírtál, azt legközelebb felkínálja.
         </Text>
       ),

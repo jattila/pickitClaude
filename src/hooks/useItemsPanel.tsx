@@ -1,21 +1,26 @@
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Keyboard } from 'react-native';
-import type { ScrollView } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
+import type Animated from 'react-native-reanimated';
+import { useAnimatedRef, useScrollOffset } from 'react-native-reanimated';
 import { useRepository } from '../data/useRepository';
 import { useListItems } from './useListItems';
 import { useListMeta } from './useListMeta';
+import { useListView } from './useListView';
 import { useUserSettings } from './useUserSettings';
 import { useTags } from './useTags';
 import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '../store/uiStore';
 import { nameKey, normalizeName } from '../services/normalize';
+import { automaticCategory } from '../utils/autoCategory';
+import { moveInOrder, sortByManualOrder } from '../utils/itemOrder';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PromptDialog } from '../components/PromptDialog';
 import { PickerDialog } from '../components/PickerDialog';
 import { RecentPurchaseBanner } from '../components/RecentPurchaseBanner';
 import { StoreIcon } from '../components/StoreIcon';
 import { StoreFilterBar } from '../components/StoreFilterBar';
+import { CategorySwitch } from '../components/CategorySwitch';
 import { NO_STORE_KEY } from '../config/tags';
 import type { TagKind } from '../config/tags';
 import type { CatalogEntry, ShoppingItem } from '../data/types';
@@ -24,9 +29,11 @@ import { reportShownError } from '../services/sentry';
 
 export interface ItemSection {
   key: string;
-  /** Null for the active items while nothing on the list has a category. */
+  /** Null for the active items while they are not grouped by category. */
   title: string | null;
   kind: 'active' | 'category' | 'checked';
+  /** In the person's own order, so its rows can be dragged (see ReorderableRows). */
+  reorderable?: boolean;
   data: ShoppingItem[];
 }
 
@@ -117,6 +124,7 @@ interface RestorePrompt {
 export function useItemsPanel(listId: string | null, ensureListId?: () => Promise<string>) {
   const repo = useRepository();
   const {
+    items,
     activeItems,
     checkedItems,
     renameItem,
@@ -130,6 +138,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     deleteCheckedItems,
   } = useListItems(listId);
   const list = useListMeta(listId);
+  const { byCategory, order, setByCategory, setOrder } = useListView(listId);
   const settings = useUserSettings();
   const myUid = useAuthStore((state) => state.user?.uid);
   // A list's categories and shops are its scope's: the group's when shared,
@@ -161,7 +170,10 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
   const storeFilters = useUiStore((state) => state.storeFilters);
   const setStoreFilter = useUiStore((state) => state.setStoreFilter);
 
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useAnimatedRef<Animated.ScrollView>();
+  // Followed from the start, not from the first drag: it only hears of the
+  // position when it changes, and the list may have been scrolled by then.
+  const scrollOffset = useScrollOffset(scrollViewRef);
 
   /** A remembered category, unless it has been deleted since. */
   const categoryExists = (categoryId: string | null | undefined) =>
@@ -368,28 +380,35 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     setScrollTargetKey(null);
   };
 
-  // The active items are grouped by category, in the order the shop is walked,
-  // with anything uncategorised last. Until something on the list has a
-  // category there is nothing to group, and the list stays one block without
-  // headings, as it always was. The bought items stay one block either way,
-  // and unfiltered: by then the walk is over.
+  /** The category an item was put in, or failing that the one its name calls for. */
+  const categoryIdOf = (item: ShoppingItem) =>
+    categoryExists(item.categoryId) ?? automaticCategory(item.name, categories)?.id ?? null;
+  const activeCategoryIds = new Map(activeItems.map((item) => [item.id, categoryIdOf(item)]));
+  // Decided on the whole list, so picking a shop does not make the headings
+  // come and go.
+  const canGroup = [...activeCategoryIds.values()].some((categoryId) => categoryId !== null);
+
+  // The active items are one block in the person's own order, where the
+  // favourites stay where they were put. With the switch on they are grouped
+  // by category instead, in the order the shop is walked, favourites first and
+  // anything uncategorised last; until something on the list has a category
+  // there is nothing to group. The bought items stay one block either way, and
+  // unfiltered: by then the walk is over.
   const sections: ItemSection[] = (() => {
     const result: ItemSection[] = [];
-    const known = (item: ShoppingItem) => !!item.categoryId && categoriesById.has(item.categoryId);
-    // Decided on the whole list, so picking a shop does not make the headings
-    // come and go.
-    if (!activeItems.some(known)) {
-      result.push({ key: 'active', title: null, kind: 'active', data: shownActiveItems });
+    if (!byCategory || !canGroup) {
+      const data = sortByManualOrder(shownActiveItems, order);
+      result.push({ key: 'active', title: null, kind: 'active', reorderable: true, data });
     } else {
       for (const category of categories) {
-        const data = shownActiveItems.filter((item) => item.categoryId === category.id);
+        const data = shownActiveItems.filter((item) => activeCategoryIds.get(item.id) === category.id);
         result.push({ key: `category:${category.id}`, title: category.name, kind: 'category', data });
       }
       result.push({
         key: 'category:none',
         title: 'Egyéb',
         kind: 'category',
-        data: shownActiveItems.filter((item) => !known(item)),
+        data: shownActiveItems.filter((item) => !activeCategoryIds.get(item.id)),
       });
     }
     result.push({ key: 'checked', title: 'Megvéve', kind: 'checked', data: checkedItems });
@@ -417,13 +436,21 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
     const current =
       tagKind === 'categories'
         ? target.kind === 'item'
-          ? target.item.categoryId
+          ? categoryIdOf(target.item)
           : inputCategoryId
         : target.kind === 'item'
           ? target.item.storeId
           : inputStoreId;
     return current && tagsOf[tagKind].byId.has(current) ? current : NO_TAG;
   })();
+
+  // Taking a frozen product out of every category would only put it back where
+  // its name does, so the picker does not offer that. Another can be picked.
+  const offerNoTag = !(
+    tagPicker?.tagKind === 'categories' &&
+    tagPicker.target.kind === 'item' &&
+    automaticCategory(tagPicker.target.item.name, categories)
+  );
 
   // The dialogs fade out after closing, so they keep showing the kind they
   // were opened for rather than flipping to another as they go.
@@ -448,7 +475,7 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
             label: tag.name,
             leading: pickerKind === 'stores' ? <StoreIcon store={tag} size={24} /> : undefined,
           })),
-          { key: NO_TAG, label: pickerTexts.none, hint: pickerTexts.noneHint },
+          ...(offerNoTag ? [{ key: NO_TAG, label: pickerTexts.none, hint: pickerTexts.noneHint }] : []),
           { key: NEW_TAG, label: pickerTexts.create },
         ]}
         selectedKey={pickerSelectedKey}
@@ -536,10 +563,10 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
 
       <PromptDialog
         visible={!!quantityItem}
-        title="Mennyiség"
-        placeholder="pl. 2 kg, 1 doboz"
+        title="Megjegyzés"
+        placeholder="pl. 2 kg, laktózmentes"
         initialValue={quantityItem?.quantity ?? ''}
-        // allowEmpty: submitting nothing is how you clear a quantity you no
+        // allowEmpty: submitting nothing is how you clear a note you no
         // longer want, which the dialog otherwise treats as "nothing to do".
         allowEmpty
         onCancel={() => setQuantityItem(null)}
@@ -657,6 +684,25 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
       />
     ) : null;
 
+  // Nothing to switch on while nothing has a category, but it must stay
+  // reachable while it is on.
+  const categorySwitch =
+    listId && (byCategory || canGroup) ? (
+      <CategorySwitch
+        value={byCategory}
+        onValueChange={(value) => {
+          // As with the shop filter: the row it waits for may never turn up.
+          setScrollTargetKey(null);
+          setByCategory(value);
+        }}
+      />
+    ) : null;
+
+  // Over all the items, the bought and the filtered out ones included, so
+  // they keep their places too.
+  const moveItem = (itemId: string, visibleIds: string[], toIndex: number) =>
+    setOrder(moveInOrder(items, order, itemId, visibleIds, toIndex));
+
   // The picker is a dialog over the keyboard otherwise, and its last options
   // would sit underneath it.
   const openInputPicker = (tagKind: TagKind) => {
@@ -666,7 +712,10 @@ export function useItemsPanel(listId: string | null, ensureListId?: () => Promis
 
   return {
     scrollViewRef,
+    scrollOffset,
     sections,
+    categorySwitch,
+    moveItem,
     categoriesById,
     storesById,
     /** The shop an item is to be bought at, if it still exists. */

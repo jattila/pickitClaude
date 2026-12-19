@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useCatalogSuggestions } from '../hooks/useCatalogSuggestions';
+import { automaticCategory } from '../utils/autoCategory';
 import { lowercaseFirstChar, nameKey, normalizeName, toDisplayName } from '../services/normalize';
 import { StoreIcon } from './StoreIcon';
 import type { CatalogEntry, Category, Store } from '../data/types';
@@ -21,7 +22,7 @@ interface ItemNameInputProps {
   excludeNameKeys?: string[];
   /** Names the catalog scope directly, for group screens. */
   groupId?: string | null;
-  /** The scope's categories, to name the one each suggestion was last in. */
+  /** The scope's categories, to name the one each suggestion will go in. */
   categoriesById?: Map<string, Category>;
   /** Picked for the next item; shown as a chip above the field until it is added. */
   category?: Category | null;
@@ -84,9 +85,10 @@ export function ItemNameInput({
       {suggestions.length > 0 ? (
         <View style={styles.suggestions}>
           {suggestions.map((suggestion) => {
-            const lastCategory = suggestion.categoryId
-              ? categoriesById?.get(suggestion.categoryId)
-              : undefined;
+            // The one it was last in, or the one its name calls for.
+            const itsCategory =
+              (suggestion.categoryId && categoriesById?.get(suggestion.categoryId)) ||
+              automaticCategory(suggestion.name, categoriesById?.values() ?? []);
             const lastStore = suggestion.storeId ? storesById?.get(suggestion.storeId) : undefined;
             return (
               <Pressable
@@ -96,8 +98,8 @@ export function ItemNameInput({
               >
                 <Text style={styles.suggestionText}>
                   {suggestion.name}
-                  {lastCategory ? (
-                    <Text style={styles.suggestionCategory}> · {lastCategory.name}</Text>
+                  {itsCategory ? (
+                    <Text style={styles.suggestionCategory}> · {itsCategory.name}</Text>
                   ) : null}
                 </Text>
                 {lastStore ? <StoreIcon store={lastStore} size={18} /> : null}
@@ -147,12 +149,14 @@ export function ItemNameInput({
           onSubmitEditing={() => submit(value)}
           returnKeyType="done"
         />
-        {/* Free text, not numeric: "2 kg" and "1 doboz" are as common as "2". */}
+        {/* Free text: an amount ("2 kg") or anything else worth noting. The
+            full word does not fit without taking room from the name. */}
         <TextInput
           ref={quantityRef}
           value={quantity}
           onChangeText={setQuantity}
-          placeholder="mennyi"
+          placeholder="megj."
+          accessibilityLabel="Megjegyzés"
           style={styles.quantityInput}
           autoCapitalize="none"
           onSubmitEditing={() => submit(value)}

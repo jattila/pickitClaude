@@ -105,6 +105,13 @@ service cloud.firestore {
       match /stores/{storeId} {
         allow read, write: if isSignedIn() && request.auth.uid == uid;
       }
+
+      // How this user looks at each list: whether in their own order, and
+      // which one. Kept here rather than on the list because on a shared list
+      // every member has their own.
+      match /listViews/{listId} {
+        allow read, write: if isSignedIn() && request.auth.uid == uid;
+      }
     }
 
     match /groups/{groupId} {

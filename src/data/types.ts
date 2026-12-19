@@ -11,6 +11,10 @@ export interface ShoppingItem {
   listId: string;
   name: string;
   normalizedName: string;
+  /**
+   * The "Megjegyzés" on screen. It began as the amount only, and keeps that
+   * name because the released versions read and write it under it.
+   */
   quantity: string | null;
   /** Favourites sort to the top of their section. Per-item, not per-product. */
   favorite: boolean;
@@ -31,6 +35,17 @@ export interface ShoppingItem {
   checkedAt: number | null;
   createdAt: number;
   updatedAt: number;
+}
+
+/**
+ * How one person looks at one list. Theirs alone, even on a shared list: the
+ * others neither see it nor are moved by it.
+ */
+export interface ListView {
+  /** On: grouped by category. Off: one block in their own order. */
+  byCategory: boolean;
+  /** Item keys in their order (see itemOrderKey); empty until something is moved. */
+  order: string[];
 }
 
 export interface CatalogEntry {

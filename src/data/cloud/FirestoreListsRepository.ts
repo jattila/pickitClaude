@@ -21,10 +21,12 @@ import { reportError } from '../../services/sentry';
 import { nameKey, normalizeName, toDisplayName, toItemId } from '../../services/normalize';
 import type { ListsRepository } from '../ListsRepository';
 import { TAGS_SEEDED_ID, TAG_KINDS, type TagKind } from '../../config/tags';
+import { DEFAULT_LIST_VIEW } from '../../utils/itemOrder';
 import { sortTags } from '../../utils/sortTags';
 import type {
   AddItemResult,
   CatalogEntry,
+  ListView,
   NewItemDetails,
   ScopeTag,
   ShoppingItem,
@@ -65,6 +67,13 @@ function toShoppingItem(listId: string, snap: QueryDocumentSnapshot<DocumentData
     checkedAt: data.checkedAt ?? null,
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
+  };
+}
+
+function toListView(data: DocumentData | undefined): ListView {
+  return {
+    byCategory: data?.byCategory === true,
+    order: Array.isArray(data?.order) ? data.order.filter((key) => typeof key === 'string') : [],
   };
 }
 
@@ -216,6 +225,28 @@ class FirestoreListsRepositoryImpl implements ListsRepository {
     itemsSnap.docs.forEach((itemDoc) => batch.delete(itemDoc.ref));
     batch.delete(doc(firestore, 'lists', listId));
     await batch.commit();
+    // On its own, so failing to tidy up cannot keep the list from going. The
+    // other members' views of it stay behind, where nothing reads them.
+    writeLocally(deleteDoc(this.listViewRef(listId)), 'delete list view');
+  }
+
+  /** Under the user, not the list: on a shared list everyone has their own. */
+  private listViewRef(listId: string) {
+    return doc(firestore, 'users', requireUid(), 'listViews', listId);
+  }
+
+  subscribeListView(listId: string, onChange: (view: ListView) => void): () => void {
+    return watchDoc(
+      'list-view',
+      this.listViewRef(listId),
+      (snap) => toListView(snap.data() as DocumentData | undefined),
+      onChange,
+      DEFAULT_LIST_VIEW
+    );
+  }
+
+  async setListView(listId: string, patch: Partial<ListView>): Promise<void> {
+    writeLocally(setDoc(this.listViewRef(listId), patch, { merge: true }), 'list view');
   }
 
   subscribeListMeta(listId: string, onChange: (list: ShoppingList | null) => void): () => void {

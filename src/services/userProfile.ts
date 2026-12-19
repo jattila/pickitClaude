@@ -1,5 +1,6 @@
-import { doc, setDoc } from '@react-native-firebase/firestore';
+import { doc, setDoc, updateDoc } from '@react-native-firebase/firestore';
 import { firestore } from './firebase';
+import type { DisplaySizes } from '../config/display';
 
 export const DEFAULT_SETTINGS = {
   recentPurchaseWindowMinutes: 30,
@@ -25,13 +26,15 @@ export async function createDefaultUserProfile(
   uid: string,
   email: string,
   displayName?: string,
-  guestData?: { defaultListId: string | null; migrated: boolean }
+  guestData?: { defaultListId: string | null; migrated: boolean },
+  /** Chosen on this phone before there was an account to keep them with. */
+  displaySizes?: Partial<DisplaySizes>
 ): Promise<void> {
   const now = Date.now();
   await setDoc(doc(firestore, 'users', uid), {
     email,
     displayName: displayName?.trim() || email.split('@')[0],
-    settings: DEFAULT_SETTINGS,
+    settings: { ...DEFAULT_SETTINGS, ...displaySizes },
     lastDigestSentAt: now,
     nextDigestDueAt: now + DEFAULT_SETTINGS.digestIntervalMinutes * 60_000,
     defaultListId: guestData?.defaultListId ?? null,
@@ -51,4 +54,15 @@ export async function createDefaultUserProfile(
  */
 export async function setActiveShoppingList(uid: string, listId: string): Promise<void> {
   await setDoc(doc(firestore, 'users', uid), { defaultListId: listId }, { merge: true });
+}
+
+/**
+ * Keeps the row sizes with the account's other settings.
+ *
+ * updateDoc, so that it fails rather than creates while there is no profile
+ * yet: a document holding nothing but this would not be one (see usePresence).
+ */
+export async function saveDisplaySizes(uid: string, sizes: Partial<DisplaySizes>): Promise<void> {
+  const fields = Object.entries(sizes).map(([setting, size]) => [`settings.${setting}`, size]);
+  if (fields.length > 0) await updateDoc(doc(firestore, 'users', uid), Object.fromEntries(fields));
 }

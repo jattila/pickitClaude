@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RowMenuButton } from './RowMenuButton';
+import { useRowSizes } from '../hooks/useRowSizes';
 import type { ShoppingList } from '../data/types';
 
 interface ListRowProps {
@@ -25,12 +26,13 @@ export function ListRow({
   onDeleteRequest,
   onUnshareRequest,
 }: ListRowProps) {
+  const sizes = useRowSizes();
   return (
-    <Pressable style={styles.row} onPress={onPress}>
+    <Pressable style={[styles.row, sizes.row(15)]} onPress={onPress}>
       <View style={styles.textColumn}>
-        <Text style={styles.name}>{list.name}</Text>
+        <Text style={[styles.name, sizes.text(16)]}>{list.name}</Text>
         {sharedWith ? (
-          <Text style={styles.sharedWith} numberOfLines={1}>
+          <Text style={[styles.sharedWith, sizes.text(12)]} numberOfLines={1}>
             megosztva · {sharedWith}
           </Text>
         ) : null}
@@ -66,7 +68,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 16,
     paddingLeft: 20,
     paddingRight: 12,
     backgroundColor: 'white',
@@ -78,11 +79,9 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   name: {
-    fontSize: 16,
     fontWeight: '500',
   },
   sharedWith: {
-    fontSize: 12,
     color: '#4A90D9',
     marginTop: 2,
   },

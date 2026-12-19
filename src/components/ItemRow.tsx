@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RowMenuButton, type RowMenuItem } from './RowMenuButton';
 import { StoreIcon } from './StoreIcon';
+import { useRowSizes } from '../hooks/useRowSizes';
+import type { RowReorder } from './ReorderableRows';
 import type { ShoppingItem, Store } from '../data/types';
 
 interface ItemRowProps {
@@ -15,6 +17,8 @@ interface ItemRowProps {
   onStoreRequest: () => void;
   onToggleFavorite: () => void;
   onDeleteRequest: () => void;
+  /** Only while the list is in the person's own order. */
+  reorder?: RowReorder;
 }
 
 function formatCheckedAt(timestamp: number | null): string {
@@ -34,7 +38,9 @@ export function ItemRow({
   onStoreRequest,
   onToggleFavorite,
   onDeleteRequest,
+  reorder,
 }: ItemRowProps) {
+  const sizes = useRowSizes();
   const deleteAction: RowMenuItem = {
     key: 'delete',
     icon: 'trash-outline',
@@ -51,8 +57,8 @@ export function ItemRow({
         { key: 'rename', icon: 'create-outline', label: 'Átnevezés', onPress: onRenameRequest },
         {
           key: 'quantity',
-          icon: 'calculator-outline',
-          label: 'Mennyiség',
+          icon: 'document-text-outline',
+          label: 'Megjegyzés',
           onPress: onQuantityRequest,
         },
         {
@@ -70,18 +76,31 @@ export function ItemRow({
         deleteAction,
       ];
 
+  // What the ≡ handle does, for those who cannot drag it.
+  const moves = [
+    { name: 'moveUp', label: 'Feljebb', run: reorder?.onMoveUp },
+    { name: 'moveDown', label: 'Lejjebb', run: reorder?.onMoveDown },
+  ].filter((move) => move.run);
+
   return (
-    <Pressable style={styles.row} onPress={item.checked ? onRequestRestore : onCheck}>
+    <Pressable
+      style={[styles.row, sizes.row(13)]}
+      onPress={item.checked ? onRequestRestore : onCheck}
+      accessibilityActions={moves.map(({ name, label }) => ({ name, label }))}
+      onAccessibilityAction={(event) =>
+        moves.find((move) => move.name === event.nativeEvent.actionName)?.run?.()
+      }
+    >
       <View style={[styles.checkbox, item.checked && styles.checkboxChecked]}>
         {item.checked ? <Text style={styles.checkmark}>✓</Text> : null}
       </View>
       <View style={styles.textColumn}>
-        <Text style={[styles.name, item.checked && styles.nameChecked]}>
+        <Text style={[sizes.text(16), item.checked && styles.nameChecked]}>
           {item.name}
-          {item.quantity ? <Text style={styles.quantity}> · {item.quantity}</Text> : null}
+          {item.quantity ? <Text style={[styles.quantity, sizes.text(14)]}> · {item.quantity}</Text> : null}
         </Text>
         {item.checked ? (
-          <Text style={styles.checkedMeta}>
+          <Text style={[styles.checkedMeta, sizes.text(12)]}>
             {item.checkedByName ? `${item.checkedByName} · ` : ''}
             {formatCheckedAt(item.checkedAt)}
           </Text>
@@ -103,6 +122,7 @@ export function ItemRow({
         </Text>
       </Pressable>
       <RowMenuButton items={menuItems} />
+      {reorder?.handle}
     </Pressable>
   );
 }
@@ -111,7 +131,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
     paddingLeft: 20,
     paddingRight: 12,
     backgroundColor: 'white',
@@ -140,9 +159,6 @@ const styles = StyleSheet.create({
   textColumn: {
     flex: 1,
   },
-  name: {
-    fontSize: 16,
-  },
   nameChecked: {
     textDecorationLine: 'line-through',
     color: '#999',
@@ -163,10 +179,8 @@ const styles = StyleSheet.create({
   },
   quantity: {
     color: '#888',
-    fontSize: 14,
   },
   checkedMeta: {
-    fontSize: 12,
     color: '#AAA',
     marginTop: 2,
   },

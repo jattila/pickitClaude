@@ -1,8 +1,11 @@
 import { doc, getDoc, type DocumentData } from '@react-native-firebase/firestore';
 import type { User } from '@react-native-firebase/auth';
 import { firestore } from './firebase';
-import { createDefaultUserProfile } from './userProfile';
+import { createDefaultUserProfile, saveDisplaySizes } from './userProfile';
 import { migrateGuestDataToCloud } from './migration';
+import { reportError } from './sentry';
+import { toDisplaySizes } from '../config/display';
+import { readSavedDisplaySizes } from '../store/displayStore';
 
 /**
  * Creates the Firestore side of an account the first time its email is verified,
@@ -55,9 +58,34 @@ async function run(user: User): Promise<boolean> {
   // guest's shopping list stayed stranded in SQLite. `createdAt` is written only
   // by createDefaultUserProfile, and only as part of the whole profile.
   const seeded = existing.exists() && (existing.data() as DocumentData)?.createdAt != null;
-  if (seeded) return false;
+  if (seeded) {
+    // Only on the server's word: the cached copy may be from before another
+    // phone saved its sizes, and this would overwrite them.
+    if (!existing.metadata.fromCache) {
+      fillInDisplaySizes(user.uid, existing.data() as DocumentData).catch((error) =>
+        reportError(error, 'display:fill-in')
+      );
+    }
+    return false;
+  }
 
   const result = await migrateGuestDataToCloud(user.uid);
-  await createDefaultUserProfile(user.uid, user.email ?? '', user.displayName ?? undefined, result);
+  // Not worth holding up the account for.
+  const displaySizes = await readSavedDisplaySizes().catch(() => undefined);
+  await createDefaultUserProfile(
+    user.uid,
+    user.email ?? '',
+    user.displayName ?? undefined,
+    result,
+    displaySizes
+  );
   return result.migrated;
+}
+
+/** Gives an account from before the row sizes existed the ones this phone uses. */
+async function fillInDisplaySizes(uid: string, profile: DocumentData): Promise<void> {
+  const onPhone = await readSavedDisplaySizes();
+  const onAccount = toDisplaySizes(profile.settings);
+  const missing = Object.entries(onPhone).filter(([setting]) => !(setting in onAccount));
+  await saveDisplaySizes(uid, Object.fromEntries(missing));
 }

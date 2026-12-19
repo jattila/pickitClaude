@@ -419,6 +419,21 @@ máshová tehető anélkül, hogy a többi listán bármi elmozdulna.
 - A kategória azonosítója a név slugja a létrehozáskor, utána **nem változik**.
   Átnevezéskor csak a név változik, így a tételek hivatkozása nem törik el.
 
+**A mirelit és a fagyasztott a nevéről kerül a helyére (2026-12-19):** a „mirelit
+borsó” vagy a „fagyasztott málna” magától a „Fagyasztott” alá kerül
+(`src/utils/autoCategory.ts`).
+- Csak akkor, ha a tételnek nincs kategóriája. A kézzel választott, illetve a
+  katalógusban megjegyzett kategória mindig erősebb.
+- **Megjelenítéskor dől el, nem mentjük a tételhez.** Így a már listán lévő
+  tételekre is azonnal érvényes, átnevezéskor követi az új nevet, és nem kell
+  hozzá sem adatátírás, sem Cloud Function.
+- Emiatt az ilyen tételnél a választóban nincs „Kategória nélkül”: a neve úgyis
+  visszatenné. Másik kategória választható.
+- Az alapkategóriát az azonosítójáról is felismeri, tehát átnevezve is. Ha
+  törölték, egy saját „Mirelit” vagy hasonló nevű kategória lép a helyére, ennek
+  híján a tétel az „Egyéb” alatt marad.
+- Kivétel a „mirelit zacskó” (tasak, doboz, fólia) és a „nem fagyasztott …”.
+
 **Az alapkészlet és a `_seeded` jelző:** minden hatókör 12 alapkategóriával indul.
 - Mindenhol ugyanazok az azonosítóik. Ezért nem lesz duplikáció, ha két tag
   egyszerre tölti fel őket, és a megosztott listán is egyeznek.
@@ -444,7 +459,8 @@ hagyhat hátra, és két egyforma érték cseréje semmit nem változtatna.
 
 **A rendezés hozzáadási sorrend lett ABC helyett** (szintén 2026-12-04): a
 kategórián belül elöl a kedvencek, utána a felvétel sorrendje, mint egy papíron
-írt listán. ABC-kapcsoló egyelőre nincs.
+írt listán. ABC-kapcsoló egyelőre nincs. (2026-12-19 óta a kategóriás nézet
+kapcsolóval jön elő, lásd „Saját sorrend az alap”.)
 
 ## Ékezet: a „víz” és a „viz” két név, és az app rákérdez
 
@@ -564,6 +580,86 @@ kellettek. Ugyanebben a körben frissült három javítóverzió az SDK 54-en be
 **A szűrés listánként él, az app újraindításáig:** `uiStore.storeFilters`.
 - Egy lista elhagyása és újbóli megnyitása után is megmarad.
 - Újraindításkor elvész, mert arról szól, melyik boltban állsz éppen.
+
+## Saját sorrend az alap, a kategóriák kapcsolóval
+
+**Döntés (2026-12-19):** a lista alapból egyetlen blokk, felvételi sorrendben,
+és a ≡ fogantyúval bárhogyan át lehet rendezni. A lista fölötti „Kategóriák”
+kapcsoló hozza elő a kategóriás nézetet.
+- Először fordítva volt: „Saját sorrend” néven kellett bekapcsolni az
+  átrendezhető nézetet. Még kiadás előtt megfordítottuk, a felhasználó kérésére.
+- A kapcsoló listánként külön áll, és újraindítás után is megmarad. A
+  boltszűrővel ellentétben ez nem a mostani vásárlásról szól, hanem arról, ki
+  hogyan szereti látni a listát.
+- A kialakított sorrend a kategóriás nézet alatt is megmarad.
+- Átrendezhető nézetben a kedvencek is a helyükön maradnak. Ha felül
+  lebegnének, semmit nem lehetne föléjük tenni. Előre csak a kategóriás nézet
+  sorolja őket.
+- Amíg a listán semminek nincs kategóriája, a kapcsoló nem látszik, mert nem
+  lenne mit csoportosítani. Bekapcsolva viszont mindig elérhető marad.
+
+**Mindenkinek saját sorrendje van, közös listán is.** Én közös sorrendet
+javasoltam, a felhasználó a sajátot választotta. Így senkinek nem rendeződik át
+a lista a kezében azért, mert más másképp járja be a boltot.
+
+**Hol van:** `users/{uid}/listViews/{listId}`: `{ byCategory, order }`.
+Vendégnél a `list_views` SQLite-tábla, ez regisztrációkor átkerül a fiókba.
+- Nem a tételen van, mert az mindenkié. Így nem is indít Cloud Functiont, és
+  nem kerül az értesítésekbe.
+- Az `order` a teljes sorrend, nem sorszámok a tételeken: egy felhasználó írja,
+  nincs mit összefésülni. Minden húzás a lista mostani tételeivel írja újra,
+  ezért a törölt tételek maguktól kikopnak belőle.
+- Egy eleme `tételId@createdAt`. Az azonosító a név slugja, ezért a törölt, majd
+  újra felvett tej ugyanazt kapja, és a régi helyére ugrana a lista vége helyett.
+- Ami nincs az `order`-ben, az a végére kerül, felvételi sorrendben.
+- A lista **nem vár** erre az adatra. Net nélkül a Firestore első válasza egy még
+  nem látott dokumentumról másodpercekig késhet, és addig üres lista látszana.
+  Amíg nem jön meg, az alapnézet látszik.
+
+**Húzás, pedig a kategóriáknál ▲▼ van:** ott 12 elem van, itt akár 50, és egy
+tételt 20 hellyel feljebb vinni 20 koppintás volna. Az ottani elv nem sérül: a
+fogantyú látszik a soron, nem rejtett hosszú nyomás. Képernyőolvasóval a sor
+„Feljebb” és „Lejjebb” művelete végzi ugyanezt.
+
+**Saját megoldás, nem csomag (`ReorderableRows`):** a gesture-handler és a
+reanimated már benne van az appban, ezért OTA-val kiadható.
+- A `react-native-sortables` csomagnál nyitott hiba, hogy adatváltozás után
+  Androidon rossz helyen érzékeli az alatta lévő elemek érintését (#611). Nálunk
+  minden bejelölés adatváltozás, és épp ott van a „Megvéve” rész.
+- A sorok a rendes elrendezésben maradnak, húzás közben csak a rajzuk tolódik el.
+- Ejtéskor az eltolt sorok új `key`-t, vagyis új nézetet kapnak. A régin a UI
+  szálon még ott az eltolás, és egy képkockára rossz helyen villannának fel.
+- A sorok helyét a magasságaikból számoljuk, nem a mért helyükből, mert az
+  késhet, ha fölöttük épp eltűnt vagy megjelent egy sor.
+- Elengedéskor az ujj utolsó helye számít, nem az utolsó képkocka. Akadozó
+  telefonon a kettő között egy sornyi eltérés is lehet.
+
+## Betűméret és tételtávolság: a telefonon és a fiókban is
+
+**Döntés (2026-12-19):** a Beállítások „Megjelenés” részében a betűméret és a
+tételek távolsága is lehet kisebb, normál vagy nagyobb.
+- **Két helyen tároljuk.** A telefonon (a helyi `meta` táblában), mert vendégként
+  is kell, és induláskor nem várhat a hálózatra. Bejelentkezve a fiókban is
+  (`users/{uid}.settings.textSize` és `rowSpacing`), így új telefonra is átjön.
+  Először csak a telefonon volt, a felhasználó kérésére került a fiókba is.
+- **Eltérésnél a fiók dönt.** Egy másik telefonon tett változtatás ide is átjön.
+  Kijelentkezéskor az utolsó méret marad.
+- Regisztrációkor a vendégként választott méret bekerül az új profilba. Olyan
+  régebbi fiókba, amelyikben még nincs méret, az app a telefonét írja be, de csak
+  ha a profilt a szerverről olvasta: egy régi gyorsítótárból nézve felülírhatná
+  azt, amit egy másik telefon már elmentett.
+- A mentés `updateDoc`, nem `setDoc` + `merge`: az utóbbi létrehozhatna egy
+  félkész profilt, és egyszer már ezen csúszott el a vendéglista átköltöztetése.
+- **Csak a sorokra vonatkozik:** a tételekre, a kategóriafejlécekre, a katalógusra
+  és a „Listáim” soraira. Az egész app méretezése kb. 35 fájlt érintene, és arra
+  ott van a telefon saját betűméret-beállítása, amely ezzel együtt is érvényes.
+- Minden sor a saját alapméretéből számol (`useRowSizes`), így a „Normál” mindenhol
+  az eredeti kinézet.
+- Ugyanaznap minden sor alul-felül 1-1 ponttal alacsonyabb lett, mindhárom
+  állásban.
+- A csillag, a ⋮, a ≡ és a jelölőkör nem változik, és a „Kisebb” távolság sem
+  szűkebb ennél: egy sor így kb. 43 pont magas, és minél alacsonyabb, annál
+  könnyebb a szomszédot eltalálni.
 
 ## Hibakövetés: Sentry, nem Crashlytics
 

@@ -19,22 +19,29 @@ export function ToggleRow({ label, hint, value, onValueChange }: ToggleRowProps)
   );
 }
 
-export interface ChoiceOption {
-  value: number;
+export interface ChoiceOption<T extends string | number> {
+  value: T;
   label: string;
 }
 
-interface ChoiceRowProps {
+interface ChoiceRowProps<T extends string | number> {
   label: string;
   hint?: string;
-  options: ChoiceOption[];
-  value: number;
-  onSelect: (value: number) => void;
+  options: ChoiceOption<T>[];
+  value: T;
+  onSelect: (value: T) => void;
   disabled?: boolean;
 }
 
 /** Segmented picker — the option sets here are short and fixed, so a full modal picker would be overkill. */
-export function ChoiceRow({ label, hint, options, value, onSelect, disabled }: ChoiceRowProps) {
+export function ChoiceRow<T extends string | number>({
+  label,
+  hint,
+  options,
+  value,
+  onSelect,
+  disabled,
+}: ChoiceRowProps<T>) {
   return (
     <View style={[styles.choiceRow, disabled && styles.disabled]}>
       <Text style={styles.label}>{label}</Text>

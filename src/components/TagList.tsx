@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTags } from '../hooks/useTags';
+import { useRowSizes } from '../hooks/useRowSizes';
 import { RowMenuButton } from './RowMenuButton';
 import { PromptDialog } from './PromptDialog';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -24,7 +25,7 @@ const TEXTS: Record<
 > = {
   categories: {
     intro:
-      'A lista ebben a sorrendben csoportosítja a tételeket. Rakd őket abba a sorrendbe, ahogy a boltban haladsz.',
+      'Ha a lista fölött bekapcsolod a „Kategóriák” kapcsolót, a tételek ebben a sorrendben csoportosulnak. Rakd őket abba a sorrendbe, ahogy a boltban haladsz.',
     empty: 'Még nincs egyetlen kategória sem.',
     add: '+ Új kategória',
     createTitle: 'Új kategória',
@@ -57,6 +58,7 @@ const TEXTS: Record<
  */
 export function TagList({ kind, groupId }: { kind: TagKind; groupId: string | null }) {
   const { tags, loading, createTag, renameTag, deleteTag, moveTag } = useTags(kind, groupId);
+  const sizes = useRowSizes();
   const texts = TEXTS[kind];
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<ScopeTag | null>(null);
@@ -74,9 +76,9 @@ export function TagList({ kind, groupId }: { kind: TagKind; groupId: string | nu
         {!loading && tags.length === 0 ? <Text style={styles.emptyText}>{texts.empty}</Text> : null}
 
         {tags.map((tag, index) => (
-          <View key={tag.id} style={styles.row}>
+          <View key={tag.id} style={[styles.row, sizes.row(11)]}>
             {kind === 'stores' ? <StoreIcon store={tag} size={26} /> : null}
-            <Text style={styles.name}>{tag.name}</Text>
+            <Text style={[styles.name, sizes.text(16)]}>{tag.name}</Text>
             <Pressable
               onPress={() => move(tag, -1)}
               disabled={index === 0}
@@ -190,7 +192,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 12,
     paddingLeft: 20,
     paddingRight: 12,
     backgroundColor: 'white',
@@ -199,7 +200,6 @@ const styles = StyleSheet.create({
   },
   name: {
     flex: 1,
-    fontSize: 16,
   },
   moveButton: {
     padding: 4,

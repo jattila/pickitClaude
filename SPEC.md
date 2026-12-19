@@ -61,7 +61,7 @@ tételek átkerülnek az új fiókba, majd a helyi tároló ürül.
 
 - **Semmi nem duplikálódhat.** Különösen a rejtett alapértelmezett lista: a
   migráció után **nem jelenhet meg két „Bevásárlólista"**.
-- A tételek minden tulajdonsága átjön — a mennyiség és a **kedvenc jelölés** is.
+- A tételek minden tulajdonsága átjön — a megjegyzés és a **kedvenc jelölés** is.
 - A migráció **egyszer fut le**; ismételt regisztráció nem hozhat be újra régi
   adatokat.
 
@@ -88,7 +88,7 @@ törölhető — **ikonnal és hosszú nyomással egyaránt**.
 ## 5. Tételek
 
 **Elvárt viselkedés.** Tétel hozzáadható, törölhető, átnevezhető, bejelölhető
-megvettként, kaphat mennyiséget, és kedvencnek jelölhető. Minden művelet elérhető
+megvettként, kaphat megjegyzést, és kedvencnek jelölhető. Minden művelet elérhető
 **ikonnal és hosszú nyomással**, illetve csúsztatással.
 
 A tételek **ábécésorrendben** jelennek meg, a **kedvencek elöl**. A rendezés
@@ -108,24 +108,25 @@ Gépelés közben a tétel kezdőbetűje **kisbetűvé alakul**, nem csak menté
   **megerősítést kér**, és megmutatja, ki és mikor jelölte be — nem teszi vissza
   némán a listára. Ez a funkció lényege: elkerülni, hogy valaki újra megvegye,
   amit más már megvett.
-- Ha egy **listán már szereplő** tételt vesz fel újra, **mennyiséggel együtt**, az
-  a mennyiséget frissíti — ez a természetes módja a mennyiség javításának.
+- Ha egy **listán már szereplő** tételt vesz fel újra, **megjegyzéssel együtt**, az
+  a megjegyzést frissíti — ez a természetes módja a megjegyzés javításának.
 - Egy tétel **soha nem válhat láthatatlanná**. Ha valamiért hiányosan jött létre,
   akkor is meg kell jelennie a listán, és újbóli felvétellel javíthatónak kell
   lennie.
 
 ---
 
-## 6. Mennyiség
+## 6. Megjegyzés
 
-**Elvárt viselkedés.** A mennyiség **szabad szöveg**: „2", „2 kg", „1 doboz". Nem
-szám, mert gyakran mértékegység vagy kiszerelés. Megadható a tétel felvételekor, és
+**Elvárt viselkedés.** A megjegyzés **szabad szöveg**: „2 kg", „1 doboz",
+„laktózmentes". Korábban „Mennyiség" volt a neve, a tárolt mező neve ezért
+`quantity`. Megadható a tétel felvételekor, és
 utólag is módosítható.
 
 **Határesetek:**
 
-- **Üresen hagyva törlődik** — ez a mennyiség eltávolításának módja.
-- A mennyiség **soha nem kerül a katalógusba**. A katalógus a termékről szól: a
+- **Üresen hagyva törlődik** — ez a megjegyzés eltávolításának módja.
+- A megjegyzés **soha nem kerül a katalógusba**. A katalógus a termékről szól: a
   „2 kg tej" nem másik termék, mint a „tej". Ha bekerülne, szétaprózná az
   ajánlásokat.
 
@@ -316,12 +317,22 @@ csoportonként összegezve.
 | Összefoglaló értesítés | be / ki |
 | Milyen gyakran | 30 perc / 1 óra / 3 óra / 12 óra |
 
+Vendégként is állítható:
+
+| Beállítás | Lehetőségek |
+|---|---|
+| Betűméret | kisebb / normál / nagyobb |
+| Tételek távolsága | kisebb / normál / nagyobb |
+
 **Határesetek:**
 
 - A figyelmeztetéssel kapcsolatos beállítások **azonnal érvényesek**.
 - A felhasználó a saját beállításait módosíthatja, de az **értesítések belső
   ütemezését nem** — azt a rendszer kezeli.
-- Vendégként a beállítások nem jelennek meg, mert nincs mire vonatkozniuk.
+- Vendégként az értesítési beállítások nem jelennek meg, mert nincs mire
+  vonatkozniuk.
+- A betűméret és a távolság a telefonon és a fiókban is megmarad. Bejelentkezéskor
+  **a fiókban mentett érvényesül**, kijelentkezéskor az utolsó marad.
 
 ---
 
@@ -365,7 +376,7 @@ hamburger ikon a **vissza nyíl előtt** áll.
   csoportét, máshol a személyeset.
 - A fejlécben **soha nem jelenhet meg belső, technikai név** — a felhasználó nem
   láthat ilyesmit.
-- A sor-műveletek (átnevezés, törlés, mennyiség, kedvenc) **ugyanabban a panelben**
+- A sor-műveletek (átnevezés, törlés, megjegyzés, kedvenc) **ugyanabban a panelben**
   érhetők el csúsztatásra és hosszú nyomásra is.
 - A sor **nem csúszhat ki** a képernyőről — helyben marad, a gombok úsznak fölé.
 

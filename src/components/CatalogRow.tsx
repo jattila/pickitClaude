@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { RowMenuButton } from './RowMenuButton';
+import { useRowSizes } from '../hooks/useRowSizes';
 import type { CatalogEntry } from '../data/types';
 
 interface CatalogRowProps {
@@ -9,10 +10,11 @@ interface CatalogRowProps {
 }
 
 export function CatalogRow({ entry, onRenameRequest, onDeleteRequest }: CatalogRowProps) {
+  const sizes = useRowSizes();
   return (
-    <View style={styles.row}>
-      <Text style={styles.name}>{entry.name}</Text>
-      {entry.usageCount > 1 ? <Text style={styles.usage}>{entry.usageCount}×</Text> : null}
+    <View style={[styles.row, sizes.row(13)]}>
+      <Text style={[styles.name, sizes.text(16)]}>{entry.name}</Text>
+      {entry.usageCount > 1 ? <Text style={[styles.usage, sizes.text(13)]}>{entry.usageCount}×</Text> : null}
       <RowMenuButton
         items={[
           { key: 'rename', icon: 'create-outline', label: 'Átnevezés', onPress: onRenameRequest },
@@ -34,7 +36,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 14,
     paddingLeft: 20,
     paddingRight: 12,
     backgroundColor: 'white',
@@ -43,10 +44,8 @@ const styles = StyleSheet.create({
   },
   name: {
     flex: 1,
-    fontSize: 16,
   },
   usage: {
-    fontSize: 13,
     color: '#AAA',
   },
 });
